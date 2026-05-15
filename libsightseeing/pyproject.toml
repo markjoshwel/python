@@ -1,11 +1,11 @@
 [project]
 name = "libsightseeing"
-version = "0.2.0"
+version = "2026.5.15"
 description = "a shared library for file finding and source resolution with gitignore support"
 readme = "README.md"
 license = "Unlicense OR 0BSD"
 license-files = ["LICEN[CS]E*", "LICENCING"]
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 authors = [
     {name = "Mark Joshwel", email = "mark@joshwel.co"},
 ]
@@ -19,6 +19,7 @@ classifiers = [
     "License :: OSI Approved :: Zero-Clause BSD (0BSD)",
     "License :: OSI Approved :: The Unlicense (Unlicense)",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",

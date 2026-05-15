@@ -40,7 +40,7 @@ from pathlib import Path
 
 from .core import SourceResolver, find_project_root
 
-__version__ = "0.2.0"
+__version__ = "2026.5.15"
 __all__ = ["find_files", "find_project_root", "SourceResolver"]
 
 
