@@ -4,6 +4,7 @@
 //! handlers have had their say. a finding is an exception that leaves a root:
 //! a function nothing in the project calls, so nothing in the project can catch for
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
@@ -16,7 +17,7 @@ use crate::know::Kind;
 use crate::link::{ELSEWHERE, FnRef, Linked, Linker, Origin, collect_targets};
 use crate::world::{Roots, World};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Escape {
     kind: Kind,
     /// the function called here that it came out of, or None if it starts in this one
@@ -25,6 +26,20 @@ struct Escape {
 
 /// what leaves a function, by class and origin
 type Escapes = BTreeMap<(String, u32), Escape>;
+
+/// add an escape. one already there keeps its place unless this one is told sooner: a
+/// docstring's condition beats a maybe the same call's source raises too
+fn add(out: &mut Escapes, key: (String, u32), escape: Escape) {
+    match out.entry(key) {
+        Entry::Vacant(entry) => {
+            entry.insert(escape);
+        }
+        Entry::Occupied(mut entry) if escape.kind < entry.get().kind => {
+            entry.insert(escape);
+        }
+        Entry::Occupied(_) => {}
+    }
+}
 
 /// what gets out from one origin: its classes, and the ways out
 type Gathered = (BTreeMap<String, Kind>, Vec<Vec<FnRef>>);
@@ -423,8 +438,12 @@ impl<'l, 'w> Flow<'l, 'w> {
                 let mut out = Escapes::new();
                 flow.through(*function, body, None, &mut out);
 
-                // escapes only ever grow, so a set the same size is the same set
-                if out.len() != flow.escapes.get(function).map_or(0, BTreeMap::len) {
+                // escapes only grow, and their kinds only go down, so this settles
+                if flow
+                    .escapes
+                    .get(function)
+                    .map_or(!out.is_empty(), |old| *old != out)
+                {
                     flow.escapes.insert(*function, out);
                     changed = true;
                 }
@@ -457,10 +476,11 @@ impl<'l, 'w> Flow<'l, 'w> {
         out: &mut Escapes,
     ) {
         for (class, kind) in raises {
-            out.entry((class.clone(), origin)).or_insert(Escape {
+            let escape = Escape {
                 kind: *kind,
                 via: None,
-            });
+            };
+            add(out, (class.clone(), origin), escape);
         }
 
         for target in targets {
@@ -472,10 +492,11 @@ impl<'l, 'w> Flow<'l, 'w> {
                     (false, _) => (ELSEWHERE, None),
                 };
 
-                out.entry((class.clone(), from)).or_insert(Escape {
+                let escape = Escape {
                     kind: escape.kind,
                     via,
-                });
+                };
+                add(out, (class.clone(), from), escape);
             }
         }
     }
@@ -495,10 +516,11 @@ impl<'l, 'w> Flow<'l, 'w> {
                     kind,
                     origin,
                 } => {
-                    out.entry((class.clone(), *origin)).or_insert(Escape {
+                    let escape = Escape {
                         kind: *kind,
                         via: None,
-                    });
+                    };
+                    add(out, (class.clone(), *origin), escape);
                 }
 
                 Linked::Call {
@@ -520,8 +542,7 @@ impl<'l, 'w> Flow<'l, 'w> {
                         };
 
                         if let Some(class) = class {
-                            out.entry((class.clone(), *origin))
-                                .or_insert_with(|| escape.clone());
+                            add(out, (class.clone(), *origin), escape.clone());
                         }
                     }
                 }
@@ -542,9 +563,9 @@ impl<'l, 'w> Flow<'l, 'w> {
                             .iter()
                             .position(|handler| self.catches(&handler.classes, &key.0))
                         {
-                            Some(handler) => taken[handler].insert(key, escape),
-                            None => out.insert(key, escape),
-                        };
+                            Some(handler) => add(&mut taken[handler], key, escape),
+                            None => add(out, key, escape),
+                        }
                     }
 
                     for (handler, taken) in handlers.iter().zip(&taken) {
@@ -558,11 +579,11 @@ impl<'l, 'w> Flow<'l, 'w> {
                     let mut raised = Escapes::new();
                     self.through(function, body, caught, &mut raised);
 
-                    out.extend(
-                        raised
-                            .into_iter()
-                            .filter(|(key, _)| !self.catches(classes, &key.0)),
-                    );
+                    for (key, escape) in raised {
+                        if !self.catches(classes, &key.0) {
+                            add(out, key, escape);
+                        }
+                    }
                 }
             }
         }

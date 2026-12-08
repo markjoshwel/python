@@ -105,8 +105,6 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
 - nothing follows values, so a raise that guards against a bug, or a parse of data the
   program wrote itself, are told all the same. only a check right around a call, of
   the same names, rules something out
-- the same class from the same call keeps the kind it came with first, so a docstring's
-  condition can lose to a maybe its package's source raises too
 - no code actions in the language server
 - findings in a project's dev scripts drown out the rest: there's no grouping by root
 - only python 3.15's standard library is mined. 3.16 was at alpha 2 when this was written

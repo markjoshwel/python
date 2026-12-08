@@ -1,6 +1,6 @@
 """what an installed package's docstring says it raises, under the name its package exports"""
 
-from keys import Client, KeysError
+from keys import Bulk, Client, KeysError
 
 
 def caught() -> None:
@@ -12,3 +12,8 @@ def caught() -> None:
 
 def uncaught() -> None:
     Client().fetch()
+
+
+def said_and_raised() -> None:
+    # its source raises it too, which alone would be a maybe: the docstring makes it a condition
+    Bulk().fetch_all()
