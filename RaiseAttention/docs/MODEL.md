@@ -45,7 +45,9 @@ what a call is given can rule an exception out, or in
 
 - `next(it, None)` can't raise `StopIteration`, and `subprocess.run(...)` only raises
   `CalledProcessError` with `check=True`
-- `int("42")` and `re.compile("a+")` are given constants, which are right or they're bugs
+- `int("42")` and `re.compile("a+")` are given constants, which are right or they're bugs.
+  so is any function given only constants, not a method of some object, when what it
+  raises is a `ValueError` that could have been anyone's: `randint(1, 10)`
 - `int(sys.argv[1])` is given text from outside, so it's a condition at any level
 
 and so can a check right around it, of the same names

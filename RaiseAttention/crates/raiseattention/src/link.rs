@@ -216,6 +216,9 @@ pub struct Linker<'w> {
     pub unplaced: Vec<(FnRef, TextRange, String)>,
     /// calls in the project's own code that nothing is known to come out of, placed or not
     pub silent: Vec<(FnRef, TextRange, TextRange)>,
+    /// origins of the project's calls to a function, not a method of some object, given
+    /// only constants: `randint(1, 10)`
+    pub constants: HashSet<u32>,
 }
 
 impl<'w> Linker<'w> {
@@ -238,6 +241,7 @@ impl<'w> Linker<'w> {
             resolved: (0, 0),
             unplaced: Vec::new(),
             silent: Vec::new(),
+            constants: HashSet::new(),
         };
 
         let mut queue = VecDeque::new();
@@ -942,6 +946,19 @@ impl<'w> Linker<'w> {
                         };
 
                         let origin = self.origin(scope, *at, *statement, what);
+
+                        let function = match callee {
+                            Expr::Name(_) => true,
+                            Expr::Attr(base, _) => !matches!(
+                                self.eval(scope, base),
+                                Val::Instance(_) | Val::ExtInstance(_) | Val::Unknown
+                            ),
+                            _ => false,
+                        };
+                        if self.own(scope) && args.constants && function {
+                            self.constants.insert(origin);
+                        }
+
                         linked.push(Linked::Call {
                             targets,
                             raises,

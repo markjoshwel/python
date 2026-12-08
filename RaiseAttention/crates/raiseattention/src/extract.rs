@@ -1465,6 +1465,12 @@ fn arguments(arguments: &ast::Arguments) -> Args {
         memory: false,
         python: None,
         checked: Vec::new(),
+        constants: !(arguments.args.is_empty() && arguments.keywords.is_empty())
+            && arguments.args.iter().all(constant)
+            && arguments
+                .keywords
+                .iter()
+                .all(|keyword| keyword.arg.is_some() && constant(&keyword.value)),
     }
 }
 

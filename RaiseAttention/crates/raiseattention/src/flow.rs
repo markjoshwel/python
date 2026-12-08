@@ -475,9 +475,21 @@ impl<'l, 'w> Flow<'l, 'w> {
         origin: u32,
         out: &mut Escapes,
     ) {
+        // a ValueError from a function given only constants is the constants being wrong,
+        // which no input changes: `randint(1, 10)`
+        let fixed = |class: &str, kind: Kind| match kind {
+            Kind::Maybe
+                if self.linker.constants.contains(&origin)
+                    && self.linker.is_a(class, "ValueError") =>
+            {
+                Kind::Bug
+            }
+            kind => kind,
+        };
+
         for (class, kind) in raises {
             let escape = Escape {
-                kind: *kind,
+                kind: fixed(class, *kind),
                 via: None,
             };
             add(out, (class.clone(), origin), escape);
@@ -486,16 +498,13 @@ impl<'l, 'w> Flow<'l, 'w> {
         for target in targets {
             for ((class, from), escape) in self.escapes.get(target).into_iter().flatten() {
                 // whatever happens in installed code is pinned on the project's call into it
-                let (from, via) = match (self.own(caller), self.own(*target)) {
-                    (true, true) => (*from, Some(*target)),
-                    (true, false) => (origin, None),
-                    (false, _) => (ELSEWHERE, None),
+                let (from, via, kind) = match (self.own(caller), self.own(*target)) {
+                    (true, true) => (*from, Some(*target), escape.kind),
+                    (true, false) => (origin, None, fixed(class, escape.kind)),
+                    (false, _) => (ELSEWHERE, None, escape.kind),
                 };
 
-                let escape = Escape {
-                    kind: escape.kind,
-                    via,
-                };
+                let escape = Escape { kind, via };
                 add(out, (class.clone(), from), escape);
             }
         }

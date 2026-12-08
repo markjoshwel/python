@@ -100,6 +100,8 @@ pub struct Args {
     /// classes a check around the call rules out: `ValueError` from `a.relative_to(b)` inside
     /// `if a.is_relative_to(b):`
     pub checked: Vec<String>,
+    /// there are arguments, and every one, keywords too, is a literal or an ALL_CAPS constant
+    pub constants: bool,
 }
 
 #[derive(Clone, Debug)]
