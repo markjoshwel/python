@@ -988,6 +988,18 @@ impl<'w> Linker<'w> {
                     let Some(class) = self.class_name(scope, class) else {
                         continue;
                     };
+
+                    // `raise core.ex` of something installed we can't see into raises whatever
+                    // `ex` holds, not a class called `ex`. lowercase classes we know of, like
+                    // struct.error, are classes all the same
+                    let last = class.rsplit('.').next().unwrap_or(&class);
+                    if !last.starts_with(char::is_uppercase)
+                        && !self.bases.contains_key(&class)
+                        && self.world.know.bases(&class).is_none()
+                    {
+                        continue;
+                    }
+
                     let kind = if self.own(scope) {
                         kind_of_own(&class)
                     } else {
