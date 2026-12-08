@@ -1,12 +1,12 @@
 # RaiseAttention
 
 > [!WARNING]
-> this is a first cut of a rewrite, written by Claude Fable 5.2. it's been run on two
+> this is a first cut of a rewrite, written by Claude Fable 5.2. it's been run on four
 > real projects and has tests, but it isn't battle tested, so issues may arise
 
 point it at a file or a project, and it tells you where you haven't caught your exceptions
 
-version 2026.12.9, beta 1.
+version 2026.12.9, beta 1
 
 - [usage](#usage)
   - [installation](#installation)
@@ -42,8 +42,8 @@ in a project, as a dev dependency:
 uv add --dev raiseattention==2026.12.9b1
 ```
 
-there are wheels for macos and linux. anywhere else it builds from source, which needs
-[rust](https://rustup.rs). from a clone, that's
+there are wheels for macos and linux, and from the next release windows too. anywhere
+else it builds from source, which needs [rust](https://rustup.rs). from a clone, that's
 
 ```text
 cargo install --path crates/raiseattention
@@ -158,8 +158,8 @@ the level is set for the project, for some paths of it, or for a file:
 
 ## telling it you know
 
-say it in the docstring of the function it gets out of, in meadow's format, google's,
-numpy's or sphinx's
+say it in the docstring of the function it gets out of, the last one in
+`gets out through`, in meadow's format, google's, numpy's or sphinx's
 
 ```python
 def main() -> None:
@@ -172,7 +172,9 @@ def main() -> None:
     """
 ```
 
-or on the line it starts on, or the `def` line of the function it gets out of
+or on the line it starts on, or the `def` line of the function it gets out of. a module's
+body has neither, so what gets out of `app.py itself`, as in the example above, is
+ignored where it starts, or caught
 
 ```python
 settings = json.loads(path.read_text())  # ra: ignore[OSError, UnicodeDecodeError]
@@ -268,12 +270,13 @@ level = "strict"
 
 ## what it can't do
 
-- it isn't a type checker. it follows imports, annotations, `x = Class()`, `self`, return
-  types, properties, overrides and protocols, and guesses by method name where that's
-  safe. what it can't place, it says nothing about. `--stats` shows how much that is, and
-  `--unplaced` which calls
+- it isn't a type checker. it follows imports, annotations, type aliases, `x = Class()`,
+  `self`, return types, properties, overrides and protocols, and guesses by method name
+  where that's safe. what it can't place, it says nothing about. `--stats` shows how much
+  that is, and `--unplaced` which calls
 - compiled extension modules that aren't in a `.pyras` file are silent
-- a function kept in a dict or a list and called from there looks like nothing calls it
+- a function kept in a dict or a list and called from there looks like nothing calls it,
+  and so does one handed to a class and kept on the instance
 - there's no cache on disk. it's fast enough to not want one
 
 ## the repository

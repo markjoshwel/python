@@ -130,7 +130,8 @@ it the same way on linux and run it on windows
 - compiled extension modules that aren't in a `.pyras` file are silent. there's no
   "possible native exception"
 - functions kept in a dict or list and called from there aren't followed, so they look
-  like roots, which is right by accident
+  like roots, which is right by accident. nor is one handed to a constructor, kept on the
+  instance and called as `self._connect()`, which is wrong when the call is in a `try`
 - loop and comprehension variables are typed only from a container annotation:
   `list[X]`, `Iterator[X]`, `tuple[X, ...]`, a `@contextmanager`'s `Generator[X]`. dicts,
   `zip()`, and what installed code returns aren't, and with call results that aren't
@@ -140,7 +141,7 @@ it the same way on linux and run it on windows
   program wrote itself, or anything that needs an argument followed into a function,
   appending in a loop, or a module's constants, is told all the same
 - no code actions in the language server
-- findings in a project's dev scripts drown out the rest: there's no grouping by root
 - only python 3.15's standard library is mined. 3.16 was at alpha 2 when this was written
-- it's on PyPI as a beta, with wheels for macos and linux only. it isn't on crates.io or
-  in zed's extensions
+- it's on PyPI as a beta, 2026.12.9b1, with wheels for macos and linux only. `release.sh`
+  builds a windows one too, from the next release. it isn't on crates.io or in zed's
+  extensions

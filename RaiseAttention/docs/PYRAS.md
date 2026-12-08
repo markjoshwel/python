@@ -54,7 +54,7 @@ one thing per line. `#` starts a comment
 | `modules abc contextlib` | modules that are always there, so a `lazy import` of one can't fail |
 | `allow click.ClickException` | classes something else catches for you |
 
-`os.{remove,unlink}: OSError` is both lines at once
+`os.{remove,unlink}: OSError` is both lines at once. a name has one pair of braces at most
 
 ## names
 
@@ -91,7 +91,7 @@ next: StopIteration? unless 2
 | `if outside` | only when the first argument comes straight from outside: `input()`, `sys.argv`, `os.environ` |
 | `unless keyword` | unless that keyword argument is given as true |
 | `unless 2` | unless there are at least that many positional arguments, or a `default=` |
-| `unless literal` | unless every argument is a constant |
+| `unless literal` | unless the first argument is a constant: a literal, or an ALL_CAPS name |
 | `unless numeric` | unless the first argument is plainly a number |
 | `unless memory` | unless the first argument is a buffer in memory: `io.BytesIO`, `io.StringIO` |
 | `before 3.13` | only on pythons older than that, if the project still supports one |
@@ -119,6 +119,11 @@ pathlib.Path.resolve: OSError if strict, RuntimeError before 3.13
 the boundary with the world: files, processes, the network, and parsing what came from
 any of them. [MODEL.md](MODEL.md) has why. an entry that says a function raises
 `TypeError` when it's given the wrong type is true and tells nobody anything
+
+the other use is to say a package's source makes something look worse than it is.
+fastapi's wiring raises only when the code wires it wrong, so
+[`packages/fastapi.pyras`](../crates/raiseattention/knowledge/packages/fastapi.pyras)
+marks what it raises `~`
 
 for a package, take each fact from its source or its documentation, and say which
 version it was read from, as [`packages/jwt.pyras`](../crates/raiseattention/knowledge/packages/jwt.pyras)
