@@ -561,7 +561,7 @@ fn inside(package: Option<&str>, name: &str) -> bool {
     })
 }
 
-/// `a.{b,c}.d` is `a.b.d` and `a.c.d`
+/// `a.{b,c}.d` is `a.b.d` and `a.c.d`, and each pair of braces multiplies
 fn expand(names: &str) -> Vec<String> {
     let Some((before, rest)) = names.split_once('{') else {
         return vec![names.into()];
@@ -570,9 +570,10 @@ fn expand(names: &str) -> Vec<String> {
         return vec![names.into()];
     };
 
+    // what's after may have braces of its own: `a.{B,C}.{d,e}`
     choices
         .split(',')
-        .map(|choice| format!("{before}{}{after}", choice.trim()))
+        .flat_map(|choice| expand(&format!("{before}{}{after}", choice.trim())))
         .collect()
 }
 
@@ -644,6 +645,16 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn braces_multiply() {
+        assert_eq!(expand("os.{remove,unlink}"), ["os.remove", "os.unlink"]);
+        assert_eq!(
+            expand("a.{B,C}.{d,e}"),
+            ["a.B.d", "a.B.e", "a.C.d", "a.C.e"]
+        );
+        assert_eq!(expand("plain"), ["plain"]);
+    }
 
     #[test]
     fn reads_every_kind_of_line() {

@@ -58,7 +58,8 @@ one thing per line. `#` starts a comment
 | `modules abc contextlib` | modules that are always there, so a `lazy import` of one can't fail |
 | `allow click.ClickException` | classes something else catches for you |
 
-`os.{remove,unlink}: OSError` is both lines at once. a name has one pair of braces at most
+`os.{remove,unlink}: OSError` is both lines at once, and a name with two pairs of braces is
+every pairing
 
 a class after `->` or `=` may say what's in it, which `demonic` goes by: `list[str]`,
 `tuple[str, str, str]`, `tuple[str, ...]`, `dict[str, int]`, or anything else with one,
