@@ -67,6 +67,11 @@ DOESNT: Pattern[str] = re_compile(
     + r"|suppress|caught|catch|ignor|silently|used to|previously|subclass|alias|unless|handl"
 )
 
+# a sentence in a `versionchanged` note that says what used to be raised before that version
+FORMERLY: Pattern[str] = re_compile(
+    r"(?i)previously|formerly|used to|in (?:previous|earlier|older) versions"
+)
+
 
 class Classes(NamedTuple):
     """
@@ -232,6 +237,39 @@ def _raised(text: str, module: str, classes: Classes) -> set[str]:
     return raised
 
 
+def _formerly(changes: list[tuple[str, list[str]]], module: str, classes: Classes) -> set[str]:
+    """
+    the exceptions `versionchanged` notes say a callable raised before, as `Class before X.Y`
+
+    arguments:
+        `changes: list[tuple[str, list[str]]]`
+            (version, lines of the note) for each note nested in the callable's description
+        `module: str`
+            the module the docs were describing
+        `classes: Classes`
+            the classes that exist
+
+    returns: `set[str]`
+        items for a .pyras line
+    """
+
+    formerly: set[str] = set()
+
+    for version, note in changes:
+        for paragraph in "\n".join(note).split("\n\n"):
+            for sentence in SENTENCE.split(" ".join(paragraph.split())):
+                if not (RAISES.search(sentence) and FORMERLY.search(sentence)):
+                    continue
+
+                found = (
+                    _resolve(match.group(1), module, classes)
+                    for match in EXCEPTION.finditer(sentence)
+                )
+                formerly.update(f"{name} before {version}" for name in found if name is not None)
+
+    return formerly
+
+
 def _signatures(first: str, continued: list[str], module: str, parents: list[str]) -> list[str]:
     """
     the dotted names a directive describes
@@ -270,7 +308,7 @@ def _signatures(first: str, continued: list[str], module: str, parents: list[str
 
 
 def _close(
-    open_blocks: list[tuple[int, list[str], list[str]]],
+    open_blocks: list[tuple[int, list[str], list[str], list[tuple[str, list[str]]]]],
     depth: int,
     module: str,
     classes: Classes,
@@ -280,8 +318,9 @@ def _close(
     finish every open block that's indented as deep as a line, or deeper
 
     arguments:
-        `open_blocks: list[tuple[int, list[str], list[str]]]`
-            (indentation, names, lines of description) for each callable we're inside of
+        `open_blocks: list[tuple[int, list[str], list[str], list[tuple[str, list[str]]]]]`
+            (indentation, names, lines of description, `versionchanged` notes) for each
+            callable we're inside of
         `depth: int`
             the indentation of the line that ends them
         `module: str`
@@ -293,8 +332,13 @@ def _close(
     """
 
     while open_blocks and open_blocks[-1][0] >= depth:
-        _, names, description = open_blocks.pop()
+        _, names, description, changes = open_blocks.pop()
         raised = _raised("\n".join(description), module, classes)
+
+        # what's still raised is raised on every version, whatever a note says
+        raised.update(
+            item for item in _formerly(changes, module, classes) if item.split()[0] not in raised
+        )
 
         for name in names if raised else ():
             mined.setdefault(name, set()).update(raised)
@@ -311,7 +355,8 @@ def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
             the classes that exist, from `introspect`
 
     returns: `dict[str, set[str]]`
-        exception names by callable name. a callable with none said isn't there
+        exception names by callable name, each maybe with `before X.Y` if a note says it was
+        only raised before that version. a callable with none said isn't there
     """
 
     mined: dict[str, set[str]] = {}
@@ -324,9 +369,12 @@ def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
         lines = page.read_text(encoding="utf-8").splitlines()
         module = ""
 
-        # (indentation, names, lines of description) for each callable we're inside of
-        open_blocks: list[tuple[int, list[str], list[str]]] = []
+        # (indentation, names, lines of description, `versionchanged` notes) for each
+        # callable we're inside of
+        open_blocks: list[tuple[int, list[str], list[str], list[tuple[str, list[str]]]]] = []
         skipping: int | None = None
+        # the lines of the `versionchanged` note being skipped, which are read on their own
+        noting: list[str] | None = None
 
         index = 0
         while index < len(lines):
@@ -338,6 +386,7 @@ def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
 
             if line.strip() and skipping is not None and depth <= skipping:
                 skipping = None
+                noting = None
             if line.strip():
                 _close(open_blocks, depth, module, classes, mined)
 
@@ -346,6 +395,8 @@ def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
                     open_blocks[-1][2].append(line.strip())
                 elif not line.strip() and open_blocks:
                     open_blocks[-1][2].append("")
+                if noting is not None:
+                    noting.append(line.strip())
                 continue
 
             kind, rest = directive.group(2), directive.group(3)
@@ -363,11 +414,16 @@ def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
                     index += 1
 
                 parents = [
-                    names[0].removeprefix(f"{module}.") for _, names, _ in open_blocks if names
+                    names[0].removeprefix(f"{module}.") for _, names, _, _ in open_blocks if names
                 ]
-                open_blocks.append((depth, _signatures(rest, continued, module, parents), []))
+                open_blocks.append((depth, _signatures(rest, continued, module, parents), [], []))
             elif kind in BLOCKS and skipping is None:
                 skipping = depth
+
+                if kind == "versionchanged" and open_blocks and depth > open_blocks[-1][0]:
+                    version, _, said = rest.partition(" ")
+                    noting = [said.strip()]
+                    open_blocks[-1][3].append((version.strip(), noting))
 
         _close(open_blocks, 0, module, classes, mined)
 

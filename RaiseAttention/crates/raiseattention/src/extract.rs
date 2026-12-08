@@ -856,6 +856,7 @@ fn arguments(arguments: &ast::Arguments) -> Args {
         outside: arguments.args.first().is_some_and(outside),
         first: arguments.args.first().map(lower),
         memory: false,
+        python: None,
     }
 }
 

@@ -36,6 +36,9 @@ PAGE = """\
       Return the Python representation of *s*. Raises :exc:`~json.JSONDecodeError`
       if it isn't valid, and :exc:`.MadeUpError` if we don't know the class.
 
+      .. versionchanged:: 3.12
+         Previously, :exc:`~json.JSONDecodeError` was raised on empty input too.
+
    Constructing one with a bad argument raises :exc:`ValueError`.
 
 .. currentmodule:: None
@@ -48,7 +51,8 @@ PAGE = """\
 
 def test_mine(tmp_path: Path) -> None:
     """
-    what's said to be raised is found, and what's said not to be isn't
+    what's said to be raised is found, and what's said not to be isn't. what a note
+    says used to be raised is found with the version it stopped at, unless it still is
 
     arguments:
         `tmp_path: Path`
@@ -68,8 +72,8 @@ def test_mine(tmp_path: Path) -> None:
     )
 
     assert mine(tmp_path, classes) == {
-        "json.loads": {"json.JSONDecodeError"},
-        "json.load": {"json.JSONDecodeError"},
+        "json.loads": {"json.JSONDecodeError", "OSError before 3.6"},
+        "json.load": {"json.JSONDecodeError", "OSError before 3.6"},
         "json.JSONDecoder": {"ValueError"},
         "json.JSONDecoder.decode": {"json.JSONDecodeError"},
         "open": {"OSError"},

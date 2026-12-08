@@ -46,6 +46,10 @@ pub struct Config {
     pub overrides: Vec<Override>,
     /// what callables raise, written as in a .pyras file: `"pkg.fetch" = "FetchError"`
     pub raises: BTreeMap<String, String>,
+    /// the oldest python the project supports, from `requires-python` in pyproject.toml's
+    /// `[project]`. without one, facts about older pythons are left out
+    #[serde(skip)]
+    pub python: Option<(u8, u8)>,
 }
 
 impl Default for Config {
@@ -60,6 +64,7 @@ impl Default for Config {
             venv: None,
             overrides: Vec::new(),
             raises: BTreeMap::new(),
+            python: None,
         }
     }
 }
@@ -70,29 +75,55 @@ impl Config {
         let own = root.join("raiseattention.toml");
         let shared = root.join("pyproject.toml");
 
+        // a pyproject.toml that's broken elsewhere is someone else's to report
+        let project = std::fs::read_to_string(&shared)
+            .ok()
+            .and_then(|text| toml::from_str::<toml::Table>(&text).ok());
+        let python = project
+            .as_ref()
+            .and_then(|table| table.get("project")?.get("requires-python")?.as_str())
+            .and_then(oldest_python);
+
         if let Ok(text) = std::fs::read_to_string(&own) {
-            return toml::from_str(&text).map_err(|error| format!("{}: {error}", own.display()));
+            let config: Config =
+                toml::from_str(&text).map_err(|error| format!("{}: {error}", own.display()))?;
+            return Ok(Config { python, ..config });
         }
 
-        if let Ok(text) = std::fs::read_to_string(&shared) {
-            // a pyproject.toml that's broken elsewhere is someone else's to report
-            let config = match toml::from_str::<toml::Table>(&text) {
-                Ok(table) => table
-                    .get("tool")
-                    .and_then(|tool| tool.get("raiseattention"))
-                    .cloned(),
-                Err(_) => None,
-            };
+        let config = project
+            .as_ref()
+            .and_then(|table| table.get("tool")?.get("raiseattention"))
+            .cloned();
 
-            if let Some(config) = config {
-                return config.try_into().map_err(|error| {
-                    format!("{}: [tool.raiseattention]: {error}", shared.display())
-                });
-            }
+        if let Some(config) = config {
+            let config: Config = config
+                .try_into()
+                .map_err(|error| format!("{}: [tool.raiseattention]: {error}", shared.display()))?;
+            return Ok(Config { python, ..config });
         }
 
-        Ok(Config::default())
+        Ok(Config {
+            python,
+            ..Config::default()
+        })
     }
+}
+
+/// the oldest python a `requires-python` lets in: `>=3.10`, `~=3.11`, `>=3.9,<4`, `==3.12.*`
+fn oldest_python(specifier: &str) -> Option<(u8, u8)> {
+    specifier
+        .split(',')
+        .filter_map(|clause| {
+            let version = clause
+                .trim()
+                .strip_prefix(">=")
+                .or_else(|| clause.trim().strip_prefix("~="))
+                .or_else(|| clause.trim().strip_prefix("=="))
+                .or_else(|| clause.trim().strip_prefix('>'))?;
+            let mut parts = version.trim().split('.');
+            Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+        })
+        .max()
 }
 
 /// the nearest directory at or above `start` that looks like a project's root
@@ -426,6 +457,16 @@ fn standard_library(venv: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_oldest_python_is_the_lowest_bound() {
+        assert_eq!(oldest_python(">=3.10"), Some((3, 10)));
+        assert_eq!(oldest_python(">=3.9, <4"), Some((3, 9)));
+        assert_eq!(oldest_python("~=3.11.2"), Some((3, 11)));
+        assert_eq!(oldest_python("==3.12.*"), Some((3, 12)));
+        assert_eq!(oldest_python("<3.14"), None);
+        assert_eq!(oldest_python(">=3"), None);
+    }
 
     #[test]
     fn names_come_from_packages_or_paths() {

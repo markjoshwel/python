@@ -95,6 +95,8 @@ pub struct Args {
     pub first: Option<Expr>,
     /// the first argument is a buffer in memory, not a file. linking sets it
     pub memory: bool,
+    /// the oldest python the project supports, from its `requires-python`. linking sets it
+    pub python: Option<(u8, u8)>,
 }
 
 #[derive(Clone, Debug)]

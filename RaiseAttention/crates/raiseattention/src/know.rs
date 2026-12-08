@@ -156,6 +156,8 @@ pub enum Guard {
     UnlessNumeric,
     /// not when the first argument is a buffer in memory: `ZipFile(BytesIO(data))`
     UnlessMemory,
+    /// only on pythons older than this one, which the project still supports
+    Before(u8, u8),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -184,6 +186,9 @@ impl Raise {
             Guard::UnlessLiteral => !args.literal,
             Guard::UnlessNumeric => !args.numeric && args.positional > 0,
             Guard::UnlessMemory => !args.memory,
+            Guard::Before(major, minor) => {
+                args.python.is_some_and(|floor| floor < (*major, *minor))
+            }
         })
     }
 
@@ -419,11 +424,22 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
                 ("unless", "literal") => Guard::UnlessLiteral,
                 ("unless", "numeric") => Guard::UnlessNumeric,
                 ("unless", "memory") => Guard::UnlessMemory,
+                ("before", version) => match version
+                    .split_once('.')
+                    .map(|(major, minor)| (major.parse::<u8>(), minor.parse::<u8>()))
+                {
+                    Some((Ok(major), Ok(minor))) => Guard::Before(major, minor),
+                    _ => {
+                        return Err(format!(
+                            "`before` needs a version like 3.13, not `{version}`"
+                        ));
+                    }
+                },
                 ("unless", value) => match value.parse() {
                     Ok(count) => Guard::UnlessCount(count),
                     Err(_) => Guard::Unless(value.into()),
                 },
-                _ => return Err(format!("expected `if` or `unless`, not `{word}`")),
+                _ => return Err(format!("expected `if`, `unless` or `before`, not `{word}`")),
             });
         }
 
@@ -511,6 +527,20 @@ mod tests {
             ..Args::default()
         }));
         assert!(!raises[1].applies(&defaulted));
+    }
+
+    #[test]
+    fn versions_are_the_projects_oldest() {
+        let raises = parse_raises("RuntimeError before 3.13").unwrap();
+        let on = |python| Args {
+            python,
+            ..Args::default()
+        };
+
+        assert!(raises[0].applies(&on(Some((3, 10)))));
+        assert!(!raises[0].applies(&on(Some((3, 13)))));
+        assert!(!raises[0].applies(&on(None)));
+        assert!(parse_raises("RuntimeError before soon").is_err());
     }
 
     #[test]

@@ -1034,6 +1034,7 @@ impl<'w> Linker<'w> {
         args.memory = args.first.as_ref().is_some_and(|first| {
             matches!(self.eval(scope, first), Val::ExtInstance(class) if MEMORY.contains(&class.as_str()))
         });
+        args.python = self.world.config.python;
         let args = &args;
 
         let own = self.own(scope);

@@ -53,7 +53,7 @@ pathlib.Path.read_text: OSError, UnicodeDecodeError
 pathlib.Path.{read_bytes,write_text,write_bytes,touch,mkdir,rmdir,unlink,rename,replace,open}: OSError
 pathlib.Path.{symlink_to,hardlink_to,readlink,chmod,lchmod,stat,lstat,owner,group,samefile,iterdir}: OSError
 pathlib.Path.{copy,copy_into,move,move_into}: OSError
-pathlib.Path.resolve: OSError if strict
+pathlib.Path.resolve: OSError if strict, RuntimeError before 3.13
 pathlib.Path.relative_to: ValueError?
 pathlib.Path.{with_name,with_suffix,with_stem}: ValueError?
 pathlib.Path.{exists,is_file,is_dir,is_symlink,is_mount,is_absolute,absolute,expanduser,joinpath,glob,rglob,match}: -

@@ -517,7 +517,7 @@ collections.deque.insert: IndexError
 collections.deque.pop: IndexError
 collections.deque.popleft: IndexError
 collections.deque.remove: ValueError
-compile: SyntaxError
+compile: SyntaxError, TypeError before 3.5
 compileall.compile_dir: ValueError
 complex: ValueError
 compression.zstd.ZstdCompressor.set_pledged_input_size: ValueError, compression.ZstdError
@@ -547,6 +547,7 @@ csv.DictWriter: ValueError
 csv.get_dialect: csv.Error
 csv.unregister_dialect: csv.Error
 ctypes.CDLL: OSError
+ctypes.OleDLL: OSError before 3.3
 ctypes._CData.from_buffer: ValueError
 ctypes._CData.from_buffer_copy: ValueError
 ctypes._Pointer: TypeError
@@ -787,7 +788,7 @@ multiprocessing.Semaphore.get_value: NotImplementedError
 multiprocessing.SimpleQueue.empty: OSError
 multiprocessing.connection.Client: multiprocessing.AuthenticationError
 multiprocessing.connection.Connection.recv: EOFError
-multiprocessing.connection.Connection.recv_bytes: EOFError
+multiprocessing.connection.Connection.recv_bytes: EOFError, OSError before 3.3
 multiprocessing.connection.Connection.recv_bytes_into: EOFError, multiprocessing.BufferTooShort
 multiprocessing.connection.Connection.send: ValueError
 multiprocessing.connection.Connection.send_bytes: ValueError
@@ -859,19 +860,25 @@ os.waitstatus_to_exitcode: ValueError
 pathlib.Path.as_uri: ValueError
 pathlib.Path.expanduser: RuntimeError
 pathlib.Path.from_uri: ValueError
-pathlib.Path.group: KeyError
+pathlib.Path.group: KeyError, NotImplementedError before 3.13
+pathlib.Path.hardlink_to: NotImplementedError before 3.13
 pathlib.Path.home: RuntimeError
 pathlib.Path.iterdir: OSError
 pathlib.Path.mkdir: FileExistsError, FileNotFoundError
 pathlib.Path.move: OSError
-pathlib.Path.owner: KeyError
+pathlib.Path.owner: KeyError, NotImplementedError before 3.13
+pathlib.Path.readlink: NotImplementedError before 3.13
 pathlib.Path.rename: FileExistsError
-pathlib.Path.resolve: OSError
+pathlib.Path.resolve: OSError, RuntimeError before 3.13
 pathlib.Path.samefile: OSError
+pathlib.Path.symlink_to: NotImplementedError before 3.13
 pathlib.Path.touch: FileExistsError
 pathlib.Path.unlink: FileNotFoundError
+pathlib.PosixPath: NotImplementedError before 3.13
 pathlib.PurePath.match: ValueError
 pathlib.PurePath.relative_to: ValueError
+pathlib.PurePath.with_suffix: ValueError before 3.14
+pathlib.WindowsPath: NotImplementedError before 3.13
 pickle.PickleBuffer.raw: BufferError
 pickle.Unpickler.persistent_load: pickle.UnpicklingError
 plistlib.dump: OverflowError, TypeError
@@ -1109,8 +1116,14 @@ xmlrpc.client.loads: xmlrpc.Fault
 zip: ValueError
 zipfile.PyZipFile.writepy: RuntimeError
 zipfile.ZipFile: FileExistsError, NotImplementedError, RuntimeError
+zipfile.ZipFile.extract: RuntimeError before 3.6
+zipfile.ZipFile.extractall: RuntimeError before 3.6
 zipfile.ZipFile.getinfo: KeyError
-zipfile.ZipFile.read: NotImplementedError
+zipfile.ZipFile.open: RuntimeError before 3.6
+zipfile.ZipFile.read: NotImplementedError, RuntimeError before 3.6
+zipfile.ZipFile.testzip: RuntimeError before 3.6
+zipfile.ZipFile.write: RuntimeError before 3.6
+zipfile.ZipFile.writestr: RuntimeError before 3.6
 zipimport.zipimporter: zipimport.ZipImportError
 zipimport.zipimporter.get_code: zipimport.ZipImportError
 zipimport.zipimporter.get_data: OSError

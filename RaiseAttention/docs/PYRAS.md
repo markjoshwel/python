@@ -65,9 +65,19 @@ next: StopIteration? unless 2
 | `unless literal` | unless every argument is a constant |
 | `unless numeric` | unless the first argument is plainly a number |
 | `unless memory` | unless the first argument is a buffer in memory: `io.BytesIO`, `io.StringIO` |
+| `before 3.13` | only on pythons older than that, if the project still supports one |
 
 every guard of an item has to hold. the same class can be listed twice with different
 marks and guards, as `int` does
+
+a project supports the pythons its `requires-python` lets in, under `[project]` in
+pyproject.toml, so `>=3.10` keeps `before 3.13` items and `>=3.13` drops them. a project
+without one is taken to support only the newest, and `before` items are left out. an item
+for something raised only since some version needs no guard, as the newest python raises it
+
+```text
+pathlib.Path.resolve: OSError if strict, RuntimeError before 3.13
+```
 
 ## what belongs in one
 
