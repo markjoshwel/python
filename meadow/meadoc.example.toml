@@ -1,0 +1,73 @@
+[meadoc]
+# files to look at, as gitignore-style patterns relative to the project root.
+# no include patterns means every python file
+include = [
+]
+exclude = [
+    ".bzr",
+    ".direnv",
+    ".eggs",
+    ".git",
+    ".git-rewrite",
+    ".hg",
+    ".ipynb_checkpoints",
+    ".mypy_cache",
+    ".nox",
+    ".pants.d",
+    ".pyenv",
+    ".pytest_cache",
+    ".pytype",
+    ".ruff_cache",
+    ".svn",
+    ".tox",
+    ".venv",
+    ".vscode",
+    "__pycache__",
+    "__pypackages__",
+    "_build",
+    "buck-out",
+    "build",
+    "dist",
+    "node_modules",
+    "site-packages",
+    "venv",
+]
+respect-gitignore = true
+
+# whether module docstrings are checked and generated
+module-docstrings = false
+
+# error codes or names to never report, like MDW100 or missingDocstring.
+# a category code (MDW100, MDW200, MDW300) covers its whole category
+ignore = []
+
+# functions whose body is at most this many lines (not counting the
+# docstring, blank lines or comments) may go without a docstring, or
+# have only a preamble. 0 turns this off
+small-function-lines = 0
+
+# where a multi-line docstring's preamble goes: 1 right after the
+# opening quotes, as PEP 257 has it, or 2 on the line after
+multi-line-summary-on-line = 2
+
+[meadoc.format]
+# how meadoc format writes docstrings. each falls back to ruff's own
+# setting, then to the value here
+line-ending = "auto"  # auto, lf, cr-lf or native
+indent-width = 4
+indent-style = "space"  # space or tab
+
+[meadoc.generate]
+# how meadoc generate writes markdown
+line-ending = "auto"  # auto, lf, cr-lf or native
+indent-width = 2
+indent-style = "space"  # space or tab
+starting-header-level = 2
+include-toc = true
+
+# types found outside your code are added here with an empty url,
+# for you to fill in. standard library types are linked already
+external-link-reference = "meadoc.toml"
+
+[meadoc.generate.external-links]
+
