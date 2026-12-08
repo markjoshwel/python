@@ -206,6 +206,29 @@ const MEMORY: &[&str] = &["io.BytesIO", "io.StringIO", "_io.BytesIO", "_io.Strin
 /// the most first-party methods a bare method name may stand for
 const MAX_DUCKS: usize = 8;
 
+/// a try or a suppress round a `@contextmanager` function's yield, to put a `with` body in
+enum Round {
+    Try(Vec<Catch>),
+    Suppress(Vec<String>),
+}
+
+impl Round {
+    fn round(self, body: Vec<Linked>) -> Linked {
+        match self {
+            Round::Try(handlers) => Linked::Try {
+                body,
+                handlers,
+                orelse: Vec::new(),
+                finally: Vec::new(),
+            },
+            Round::Suppress(classes) => Linked::Suppress {
+                classes: Some(classes),
+                body,
+            },
+        }
+    }
+}
+
 pub struct Linker<'w> {
     pub world: &'w mut World,
     /// names being looked up right now, so `x = x.strip()` doesn't go round for ever
@@ -774,7 +797,7 @@ impl<'w> Linker<'w> {
                         || calls(orelse, parameters)
                         || calls(finally, parameters)
                 }
-                Node::Suppress { body, .. } => calls(body, parameters),
+                Node::Suppress { body, .. } | Node::With { body, .. } => calls(body, parameters),
                 _ => false,
             })
         }
@@ -1033,6 +1056,14 @@ impl<'w> Linker<'w> {
             return ELSEWHERE;
         }
 
+        // a handler round a `@contextmanager` function's yield is linked again for each
+        // `with` that enters it, and it's still the one place
+        let same =
+            |origin: &Origin| origin.at == at && origin.function == function && origin.what == what;
+        if let Some(known) = self.origins.iter().position(same) {
+            return known as u32;
+        }
+
         self.origins.push(Origin {
             function,
             at,
@@ -1211,6 +1242,17 @@ impl<'w> Linker<'w> {
                     body: self.nodes(scope, body),
                 }),
 
+                Node::With { manager, body } => {
+                    let mut inside = self.nodes(scope, body);
+
+                    for around in self.manager(scope, manager) {
+                        inside = vec![around.round(inside)];
+                    }
+                    linked.extend(inside);
+                }
+
+                Node::Yield => {}
+
                 Node::Import {
                     import,
                     at,
@@ -1230,6 +1272,82 @@ impl<'w> Linker<'w> {
         }
 
         linked
+    }
+
+    /// what a `@contextmanager` function has round its `yield`, innermost first, as tries
+    /// and suppresses with nothing in them yet. empty if what's called isn't one we can
+    /// read, or it yields in more than one place
+    fn manager(&mut self, scope: FnRef, callee: &Expr) -> Vec<Round> {
+        /// the tries and suppresses on the way down to the only yield, outermost first
+        fn down<'a>(nodes: &'a [Node], path: &mut Vec<&'a Node>, found: &mut Vec<Vec<&'a Node>>) {
+            for node in nodes {
+                match node {
+                    Node::Yield => found.push(path.clone()),
+                    Node::Try {
+                        body,
+                        handlers,
+                        orelse,
+                        finally,
+                    } => {
+                        path.push(node);
+                        down(body, path, found);
+                        path.pop();
+
+                        // a yield in a handler, an else or a finally isn't under this try
+                        for handler in handlers {
+                            down(&handler.body, path, found);
+                        }
+                        down(orelse, path, found);
+                        down(finally, path, found);
+                    }
+                    Node::Suppress { body, .. } => {
+                        path.push(node);
+                        down(body, path, found);
+                        path.pop();
+                    }
+                    Node::With { body, .. } => down(body, path, found),
+                    _ => {}
+                }
+            }
+        }
+
+        let (targets, _) = self.call(scope, callee, &crate::ir::Args::default(), false);
+        let [function] = targets[..] else {
+            return Vec::new();
+        };
+
+        let module = self.world.modules[function.module as usize].clone();
+        let definition = &module.funcs[function.index as usize];
+        if !definition.manages {
+            return Vec::new();
+        }
+
+        let mut found = Vec::new();
+        down(&definition.body, &mut Vec::new(), &mut found);
+        let [path] = &found[..] else {
+            return Vec::new();
+        };
+
+        let mut rounds = Vec::new();
+        for node in path.iter().rev() {
+            match node {
+                Node::Try { handlers, .. } => {
+                    let handlers = handlers.iter().map(|Handler { classes, body }| Catch {
+                        classes: classes
+                            .as_ref()
+                            .map(|classes| self.caught(function, classes)),
+                        body: self.nodes(function, body),
+                    });
+                    rounds.push(Round::Try(handlers.collect()));
+                }
+                Node::Suppress { classes, .. } => {
+                    rounds.push(Round::Suppress(self.caught(function, classes)))
+                }
+                _ => {}
+            }
+        }
+
+        rounds
     }
 
     /// the functions a call runs, and what it raises if it leaves the code we can read

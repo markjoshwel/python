@@ -177,6 +177,11 @@ pub enum Node {
     },
     /// `with suppress(...)`
     Suppress { classes: Vec<Expr>, body: Vec<Node> },
+    /// `with manager(...):`, where what's called may be a `@contextmanager` function. what
+    /// the body raises is raised at that function's `yield`, inside whatever try is round it
+    With { manager: Expr, body: Vec<Node> },
+    /// a `yield` statement, which is where a `@contextmanager` function's `with` body runs
+    Yield,
     /// a use of a name a `lazy import` bound, which is where the importing happens. `module`
     /// is the module's whole dotted name, not only the name it binds
     Import {
@@ -204,6 +209,8 @@ pub struct Func {
     /// the enclosing function, which is the module body (function 0) at the top level
     pub parent: Option<u32>,
     pub kind: FnKind,
+    /// decorated with `@contextmanager` or `@asynccontextmanager`
+    pub manages: bool,
     pub returns: Option<Expr>,
     /// exceptions the docstring's raises section declares
     pub declared: Vec<String>,

@@ -156,6 +156,7 @@ fn func(
         class,
         parent,
         kind: FnKind::Plain,
+        manages: false,
         returns: None,
         declared: Vec::new(),
         check: None,
@@ -602,7 +603,12 @@ impl Walker<'_> {
                 }
             }
 
-            Stmt::Expr(stmt) => self.expression(&stmt.value, out),
+            Stmt::Expr(stmt) => {
+                self.expression(&stmt.value, out);
+                if stmt.value.is_yield_expr() {
+                    out.push(Node::Yield);
+                }
+            }
             Stmt::Assert(stmt) => self.expression(&stmt.test, out),
 
             Stmt::Delete(stmt) => {
@@ -650,6 +656,7 @@ impl Walker<'_> {
 
     fn function(&mut self, def: &ast::StmtFunctionDef, out: &mut Vec<Node>) {
         let mut kind = FnKind::Plain;
+        let mut manages = false;
 
         // decorators and defaults run where the function is defined
         for decorator in &def.decorator_list {
@@ -663,6 +670,7 @@ impl Walker<'_> {
                 }
                 Some("staticmethod") => kind = FnKind::Static,
                 Some("classmethod") => kind = FnKind::ClassMethod,
+                Some("contextmanager" | "asynccontextmanager") => manages = true,
 
                 // @app.exception_handler(SomeError): the framework catches SomeError for everyone
                 Some("exception_handler") => {
@@ -703,6 +711,7 @@ impl Walker<'_> {
             Some(self.current),
         );
         function.kind = kind;
+        function.manages = manages;
         function.returns = def.returns.as_deref().map(annotation);
 
         let mut body = &def.body[..];
@@ -810,6 +819,7 @@ impl Walker<'_> {
 
     fn with(&mut self, stmt: &ast::StmtWith, out: &mut Vec<Node>) {
         let mut suppressed = None;
+        let mut managers = Vec::new();
 
         for item in &stmt.items {
             self.statement = item.context_expr.range();
@@ -821,6 +831,10 @@ impl Walker<'_> {
             {
                 suppressed = Some(call.arguments.args.iter().map(lower).collect());
             } else if manager != Expr::Unknown {
+                if let Expr::Call(called) = &manager {
+                    managers.push(called.as_ref().clone());
+                }
+
                 for method in ["__enter__", "__exit__"] {
                     out.push(Node::Call {
                         callee: Expr::Attr(Box::new(manager.clone()), method.into()),
@@ -846,7 +860,17 @@ impl Walker<'_> {
                 self.statements(&stmt.body, &mut body);
                 out.push(Node::Suppress { classes, body });
             }
-            None => self.statements(&stmt.body, out),
+            None if managers.is_empty() => self.statements(&stmt.body, out),
+            None => {
+                let mut body = Vec::new();
+                self.statements(&stmt.body, &mut body);
+
+                // the first manager is the outermost
+                for manager in managers.into_iter().rev() {
+                    body = vec![Node::With { manager, body }];
+                }
+                out.extend(body);
+            }
         }
     }
 
