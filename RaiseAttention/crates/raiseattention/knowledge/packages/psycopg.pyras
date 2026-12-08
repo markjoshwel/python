@@ -1,0 +1,41 @@
+# psycopg (read from 3.3.9): connecting, and running statements, on a connection and its
+# client-side cursor. named by the module each is defined in, which is where
+# `from psycopg import ...` leads
+
+# the server gone, the network, a timeout, a dropped connection, a serialisation failure:
+# all OperationalErrors. a connection string that doesn't parse is a ProgrammingError
+psycopg.connection.Connection.connect: psycopg.OperationalError, psycopg.ProgrammingError?
+psycopg.connect: psycopg.OperationalError, psycopg.ProgrammingError?
+psycopg.{connect,connection.Connection.connect} -> psycopg.connection.Connection
+
+# a statement fails with the server's own error for it. a constraint or a value the
+# database won't take may be the data's fault or the code's, a syntax error or a missing
+# table is the code's, though a privilege taken away is a ProgrammingError too
+psycopg.connection.Connection.execute: psycopg.OperationalError, psycopg.IntegrityError?, psycopg.DataError?, psycopg.ProgrammingError?, psycopg.InternalError?, psycopg.NotSupportedError~
+psycopg.cursor.Cursor.{execute,executemany,stream,copy}: psycopg.OperationalError, psycopg.IntegrityError?, psycopg.DataError?, psycopg.ProgrammingError?, psycopg.InternalError?, psycopg.NotSupportedError~
+psycopg.connection.Connection.execute -> psycopg.cursor.Cursor
+psycopg.cursor.Cursor.execute -> psycopg.cursor.Cursor
+
+# a commit is where a deferred constraint is checked
+psycopg.connection.Connection.{commit,rollback,transaction,__exit__}: psycopg.OperationalError, psycopg.IntegrityError?
+# a cursor of a connection that's dropped
+psycopg.connection.Connection.cursor: psycopg.OperationalError
+psycopg.connection.Connection.cursor -> psycopg.cursor.Cursor
+psycopg.connection.Connection.cancel_safe: psycopg.OperationalError
+psycopg.connection.Connection.{close,cancel,fileno,__enter__,set_autocommit,set_isolation_level,set_read_only,set_deferrable}: -
+
+# a client-side cursor has its rows already, so fetching only goes wrong when it's misused
+psycopg.cursor.Cursor.{fetchone,fetchmany,fetchall,scroll,close,__enter__,__exit__}: -
+
+class psycopg.Error(Exception)
+class psycopg.InterfaceError(psycopg.Error)
+class psycopg.DatabaseError(psycopg.Error)
+class psycopg.DataError(psycopg.DatabaseError)
+class psycopg.OperationalError(psycopg.DatabaseError)
+class psycopg.IntegrityError(psycopg.DatabaseError)
+class psycopg.InternalError(psycopg.DatabaseError)
+class psycopg.ProgrammingError(psycopg.DatabaseError)
+class psycopg.NotSupportedError(psycopg.DatabaseError)
+class psycopg.ConnectionTimeout(psycopg.OperationalError)
+class psycopg.CancellationTimeout(psycopg.OperationalError)
+class psycopg.PipelineAborted(psycopg.OperationalError)

@@ -1,0 +1,19 @@
+aliases.py:35:1: by_annotation() lets 1 place out
+    TimeoutError from 1 place
+    aliases.py:19:9: uncaught TimeoutError, raised here
+aliases.py:39:1: by_assignment() lets 1 place out
+    TimeoutError from 1 place
+    aliases.py:19:9: uncaught TimeoutError, raised here
+aliases.py:31:1: by_statement() lets 1 place out
+    TimeoutError from 1 place
+    aliases.py:19:9: uncaught TimeoutError, raised here
+aliases.py:43:1: held() lets 1 place out
+    TimeoutError from 1 place
+    aliases.py:19:9: uncaught TimeoutError, raised here
+aliases.py:47:1: maybe() lets 1 place out
+    TimeoutError from 1 place
+    aliases.py:19:9: uncaught TimeoutError, raised here
+aliases.py:27:1: opened() lets 1 place out
+    ConnectionError from 1 place
+    aliases.py:15:13: uncaught ConnectionError, raised here
+2 places let exceptions out uncaught

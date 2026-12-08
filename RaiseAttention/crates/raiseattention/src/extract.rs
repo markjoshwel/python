@@ -441,7 +441,19 @@ impl Walker<'_> {
                 if let Some(value) = &assign.value {
                     self.expression(value, out);
                 }
-                self.assign(&assign.target, Bind::Annot(annotation(&assign.annotation)));
+
+                // `Pool: TypeAlias = Connection[DictRow]` names a class, like `type` does
+                match (&assign.value, lower(&assign.annotation).last()) {
+                    (Some(value), Some("TypeAlias")) => {
+                        self.assign(&assign.target, Bind::Value(annotation(value)))
+                    }
+                    _ => self.assign(&assign.target, Bind::Annot(annotation(&assign.annotation))),
+                }
+            }
+
+            // `type Pool = Connection[DictRow]`
+            Stmt::TypeAlias(alias) => {
+                self.assign(&alias.name, Bind::Value(annotation(&alias.value)))
             }
 
             Stmt::AugAssign(assign) => {
@@ -2085,9 +2097,45 @@ impl<'ast> Visitor<'ast> for Touches {
     }
 }
 
+/// typing's forms that are written like a class with parameters, and aren't one
+const FORMS: &[&str] = &[
+    "Union",
+    "Optional",
+    "Literal",
+    "Callable",
+    "Type",
+    "Annotated",
+    "Final",
+    "ClassVar",
+    "Required",
+    "NotRequired",
+    "ReadOnly",
+    "TypeGuard",
+    "TypeIs",
+    "Concatenate",
+    "Unpack",
+    "Generic",
+    "Protocol",
+];
+
+/// whether a subscript of this is the class with its parameters given, as
+/// `Connection[DictRow]` is Connection: a name in CapWords that isn't one of typing's forms
+fn generic(class: &ast::Expr) -> bool {
+    let name = match class {
+        ast::Expr::Name(name) => name.id.as_str(),
+        ast::Expr::Attribute(attribute) => attribute.attr.id.as_str(),
+        _ => return false,
+    };
+
+    name.starts_with(char::is_uppercase)
+        && name.chars().any(char::is_lowercase)
+        && !FORMS.contains(&name)
+}
+
 /// an expression as name resolution sees it
 fn lower(expression: &ast::Expr) -> Expr {
     match expression {
+        ast::Expr::Subscript(subscript) if generic(&subscript.value) => lower(&subscript.value),
         ast::Expr::Name(name) => Expr::Name(name.id.to_string()),
         ast::Expr::Attribute(attribute) => Expr::Attr(
             Box::new(lower(&attribute.value)),
@@ -2178,6 +2226,7 @@ fn annotation(expression: &ast::Expr) -> Expr {
                 ast::Expr::Tuple(tuple) => tuple.elts.first().map_or(Expr::Unknown, annotation),
                 _ => Expr::Unknown,
             },
+            _ if generic(&subscript.value) => lower(&subscript.value),
             _ => Expr::Unknown,
         },
 

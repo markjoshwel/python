@@ -1,3 +1,9 @@
 # exceptions a framework catches by itself, so they may escape
 
 allow starlette.HTTPException starlette.WebSocketDisconnect
+
+# starlette 1.10.0: a request's headers, cookies and query string are decoded as latin-1,
+# which can't fail, so what's left is asking for a key that isn't there
+starlette.datastructures.{QueryParams,Headers}: -
+starlette.datastructures.{QueryParams,Headers}.__getitem__: KeyError?
+starlette.datastructures.{QueryParams,Headers}.{get,getlist,keys,values,items,__contains__}: -

@@ -248,6 +248,10 @@ const PACKAGES: &[(&str, &str)] = &[
     ("jwt.pyras", include_str!("../knowledge/packages/jwt.pyras")),
     ("PIL.pyras", include_str!("../knowledge/packages/PIL.pyras")),
     (
+        "psycopg.pyras",
+        include_str!("../knowledge/packages/psycopg.pyras"),
+    ),
+    (
         "psutil.pyras",
         include_str!("../knowledge/packages/psutil.pyras"),
     ),
