@@ -1,0 +1,13 @@
+[package]
+name = "raiseattention-zed"
+version = "2026.12.8"
+edition = "2021"
+license = "Unlicense OR 0BSD"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "0.7.0"

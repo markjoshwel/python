@@ -122,9 +122,22 @@ pub enum Node {
         callbacks: Vec<Expr>,
     },
     /// an attribute read, which is a call if the attribute is a property
-    Access { expr: Expr, at: TextRange, statement: TextRange },
-    Raise { what: Raised, at: TextRange, statement: TextRange },
-    Try { body: Vec<Node>, handlers: Vec<Handler>, orelse: Vec<Node>, finally: Vec<Node> },
+    Access {
+        expr: Expr,
+        at: TextRange,
+        statement: TextRange,
+    },
+    Raise {
+        what: Raised,
+        at: TextRange,
+        statement: TextRange,
+    },
+    Try {
+        body: Vec<Node>,
+        handlers: Vec<Handler>,
+        orelse: Vec<Node>,
+        finally: Vec<Node>,
+    },
     /// `with suppress(...)`
     Suppress { classes: Vec<Expr>, body: Vec<Node> },
 }
@@ -200,7 +213,9 @@ pub struct Module {
 impl Module {
     /// the line of an offset, counted from 0
     pub fn line(&self, offset: u32) -> u32 {
-        self.lines.partition_point(|start| *start <= offset).saturating_sub(1) as u32
+        self.lines
+            .partition_point(|start| *start <= offset)
+            .saturating_sub(1) as u32
     }
 
     /// line and column of an offset, both counted from 1, the column in characters
@@ -208,7 +223,10 @@ impl Module {
         let line = self.line(offset);
         let start = self.lines[line as usize] as usize;
         let end = (offset as usize).min(self.source.len());
-        let column = self.source.get(start..end).map_or(0, |text| text.chars().count());
+        let column = self
+            .source
+            .get(start..end)
+            .map_or(0, |text| text.chars().count());
 
         (line + 1, column as u32 + 1)
     }

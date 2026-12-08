@@ -3,14 +3,16 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::token::TokenKind;
+use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{self as ast, Number, Operator, Stmt};
 use ruff_python_parser::{Mode, ParseOptions, parse_unchecked};
 use ruff_text_size::{Ranged, TextRange};
 
 use crate::docstring;
-use crate::ir::{Args, Bind, Class, Expr, FnKind, Func, Handler, Ignore, Import, Module, Node, Raised, Truth};
+use crate::ir::{
+    Args, Bind, Class, Expr, FnKind, Func, Handler, Ignore, Import, Module, Node, Raised, Truth,
+};
 use crate::know::Level;
 
 /// boil a file's source down to its skeleton
@@ -23,7 +25,13 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
     let mut walker = Walker {
         module: name,
         is_package,
-        funcs: vec![func("<module>", "<module>", TextRange::default(), None, None)],
+        funcs: vec![func(
+            "<module>",
+            "<module>",
+            TextRange::default(),
+            None,
+            None,
+        )],
         classes: Vec::new(),
         handled: Vec::new(),
         current: 0,
@@ -39,7 +47,11 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
     }
 
     let mut lines = vec![0];
-    lines.extend(source.match_indices('\n').map(|(offset, _)| offset as u32 + 1));
+    lines.extend(
+        source
+            .match_indices('\n')
+            .map(|(offset, _)| offset as u32 + 1),
+    );
 
     let mut module = Module {
         name: name.into(),
@@ -56,7 +68,11 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         handled: walker.handled,
     };
 
-    for token in parsed.tokens().iter().filter(|token| token.kind() == TokenKind::Comment) {
+    for token in parsed
+        .tokens()
+        .iter()
+        .filter(|token| token.kind() == TokenKind::Comment)
+    {
         comment(&mut module, &source[token.range()], token.range());
     }
 
@@ -70,7 +86,10 @@ fn comment(module: &mut Module, text: &str, at: TextRange) {
     let lower = text.to_lowercase();
 
     // lowercasing ascii keeps every offset where it was, so the classes keep their case
-    let Some(prefix) = ["raiseattention:", "ra:"].into_iter().find(|prefix| lower.starts_with(prefix)) else {
+    let Some(prefix) = ["raiseattention:", "ra:"]
+        .into_iter()
+        .find(|prefix| lower.starts_with(prefix))
+    else {
         return;
     };
     let directive = text[prefix.len()..].trim();
@@ -81,17 +100,37 @@ fn comment(module: &mut Module, text: &str, at: TextRange) {
     } else if lower.starts_with("ignore") {
         let rest = &directive["ignore".len()..];
 
-        let mut ignore = Ignore { at, ..Ignore::default() };
-        match rest.trim().strip_prefix('[').and_then(|rest| rest.split_once(']')) {
-            Some((classes, _)) => ignore.classes = classes.split(',').map(|class| class.trim().into()).collect(),
+        let mut ignore = Ignore {
+            at,
+            ..Ignore::default()
+        };
+        match rest
+            .trim()
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once(']'))
+        {
+            Some((classes, _)) => {
+                ignore.classes = classes
+                    .split(',')
+                    .map(|class| class.trim().into())
+                    .collect()
+            }
             None => ignore.bare = true,
         }
 
-        module.ignores.insert(module.line(at.start().to_u32()), ignore);
+        module
+            .ignores
+            .insert(module.line(at.start().to_u32()), ignore);
     }
 }
 
-fn func(name: &str, qualname: &str, def: TextRange, class: Option<u32>, parent: Option<u32>) -> Func {
+fn func(
+    name: &str,
+    qualname: &str,
+    def: TextRange,
+    class: Option<u32>,
+    parent: Option<u32>,
+) -> Func {
     Func {
         name: name.into(),
         qualname: qualname.into(),
@@ -127,9 +166,16 @@ impl Walker<'_> {
         match self.class {
             Some(class) => {
                 let attrs = &mut self.classes[class as usize].attrs;
-                attrs.entry(name.into()).or_default().push((self.current, bind));
+                attrs
+                    .entry(name.into())
+                    .or_default()
+                    .push((self.current, bind));
             }
-            None => self.funcs[self.current as usize].locals.entry(name.into()).or_default().push(bind),
+            None => self.funcs[self.current as usize]
+                .locals
+                .entry(name.into())
+                .or_default()
+                .push(bind),
         }
     }
 
@@ -137,8 +183,14 @@ impl Walker<'_> {
     fn bind_opaque(&mut self, target: &ast::Expr) {
         match target {
             ast::Expr::Name(name) => self.bind(&name.id, Bind::Opaque),
-            ast::Expr::Tuple(tuple) => tuple.elts.iter().for_each(|element| self.bind_opaque(element)),
-            ast::Expr::List(list) => list.elts.iter().for_each(|element| self.bind_opaque(element)),
+            ast::Expr::Tuple(tuple) => tuple
+                .elts
+                .iter()
+                .for_each(|element| self.bind_opaque(element)),
+            ast::Expr::List(list) => list
+                .elts
+                .iter()
+                .for_each(|element| self.bind_opaque(element)),
             ast::Expr::Starred(starred) => self.bind_opaque(&starred.value),
             _ => {}
         }
@@ -156,7 +208,10 @@ impl Walker<'_> {
 
                 if let (Some(class), true) = (class, on_self) {
                     let attrs = &mut self.classes[class as usize].attrs;
-                    attrs.entry(attribute.attr.id.to_string()).or_default().push((self.current, bind));
+                    attrs
+                        .entry(attribute.attr.id.to_string())
+                        .or_default()
+                        .push((self.current, bind));
                 }
             }
 
@@ -253,21 +308,39 @@ impl Walker<'_> {
 
                     // `import a.b` binds a, `import a.b as c` binds c to a.b
                     match &alias.asname {
-                        Some(name) => self.bind(&name.id, Bind::Import(Import { module: module.into(), name: None })),
+                        Some(name) => self.bind(
+                            &name.id,
+                            Bind::Import(Import {
+                                module: module.into(),
+                                name: None,
+                            }),
+                        ),
                         None => {
                             let root = module.split('.').next().unwrap_or(module);
-                            self.bind(root, Bind::Import(Import { module: root.into(), name: None }));
+                            self.bind(
+                                root,
+                                Bind::Import(Import {
+                                    module: root.into(),
+                                    name: None,
+                                }),
+                            );
                         }
                     }
                 }
             }
 
             Stmt::ImportFrom(import) => {
-                let module = self.absolute(import.module.as_ref().map(|module| module.id.as_str()), import.level);
+                let module = self.absolute(
+                    import.module.as_ref().map(|module| module.id.as_str()),
+                    import.level,
+                );
 
                 for alias in &import.names {
                     let name = alias.asname.as_ref().unwrap_or(&alias.name).id.as_str();
-                    let import = Import { module: module.clone(), name: Some(alias.name.id.to_string()) };
+                    let import = Import {
+                        module: module.clone(),
+                        name: Some(alias.name.id.to_string()),
+                    };
 
                     self.bind(name, Bind::Import(import));
                 }
@@ -300,7 +373,10 @@ impl Walker<'_> {
                 self.expression(&subscript.slice, out);
             }
             ast::Expr::Attribute(attribute) => self.expression(&attribute.value, out),
-            ast::Expr::Tuple(tuple) => tuple.elts.iter().for_each(|element| self.expression_targets(element, out)),
+            ast::Expr::Tuple(tuple) => tuple
+                .elts
+                .iter()
+                .for_each(|element| self.expression_targets(element, out)),
             _ => {}
         }
     }
@@ -332,7 +408,9 @@ impl Walker<'_> {
 
             let lowered = lower(&decorator.expression);
             match lowered.last() {
-                Some("property" | "cached_property" | "setter" | "getter" | "deleter") => kind = FnKind::Property,
+                Some("property" | "cached_property" | "setter" | "getter" | "deleter") => {
+                    kind = FnKind::Property
+                }
                 Some("staticmethod") => kind = FnKind::Static,
                 Some("classmethod") => kind = FnKind::ClassMethod,
 
@@ -348,7 +426,11 @@ impl Walker<'_> {
 
         self.statement = def.parameters.range();
         let parameters = &def.parameters;
-        let every = parameters.posonlyargs.iter().chain(&parameters.args).chain(&parameters.kwonlyargs);
+        let every = parameters
+            .posonlyargs
+            .iter()
+            .chain(&parameters.args)
+            .chain(&parameters.kwonlyargs);
         for parameter in every.clone() {
             if let Some(default) = &parameter.default {
                 self.expression(default, out);
@@ -363,7 +445,13 @@ impl Walker<'_> {
             None => name.to_string(),
         };
 
-        let mut function = func(name, &qualname, def.name.range(), self.class, Some(self.current));
+        let mut function = func(
+            name,
+            &qualname,
+            def.name.range(),
+            self.class,
+            Some(self.current),
+        );
         function.kind = kind;
         function.returns = def.returns.as_deref().map(annotation);
 
@@ -383,10 +471,14 @@ impl Walker<'_> {
                 _ => Bind::Opaque,
             };
 
-            function.locals.insert(parameter.name.id.to_string(), vec![bind]);
+            function
+                .locals
+                .insert(parameter.name.id.to_string(), vec![bind]);
         }
         for parameter in parameters.vararg.iter().chain(&parameters.kwarg) {
-            function.locals.insert(parameter.name.id.to_string(), vec![Bind::Opaque]);
+            function
+                .locals
+                .insert(parameter.name.id.to_string(), vec![Bind::Opaque]);
         }
 
         self.funcs.push(function);
@@ -402,7 +494,11 @@ impl Walker<'_> {
         }
 
         // the body is its own scope, with no class and no handlers around it
-        let outer = (self.current, self.class.take(), std::mem::take(&mut self.caught));
+        let outer = (
+            self.current,
+            self.class.take(),
+            std::mem::take(&mut self.caught),
+        );
         self.current = index;
 
         let mut body = Vec::new();
@@ -502,7 +598,10 @@ impl Walker<'_> {
 
             let mut handled = Vec::new();
             self.statements(&handler.body, &mut handled);
-            handlers.push(Handler { classes, body: handled });
+            handlers.push(Handler {
+                classes,
+                body: handled,
+            });
 
             if handler.name.is_some() {
                 self.caught.pop();
@@ -513,7 +612,12 @@ impl Walker<'_> {
         self.statements(&stmt.orelse, &mut orelse);
         self.statements(&stmt.finalbody, &mut finally);
 
-        out.push(Node::Try { body, handlers, orelse, finally });
+        out.push(Node::Try {
+            body,
+            handlers,
+            orelse,
+            finally,
+        });
     }
 
     fn raise(&mut self, stmt: &ast::StmtRaise, out: &mut Vec<Node>) {
@@ -521,7 +625,11 @@ impl Walker<'_> {
 
         let what = match stmt.exc.as_deref() {
             None => Raised::Again,
-            Some(ast::Expr::Name(name)) if self.caught.iter().any(|caught| caught == name.id.as_str()) => Raised::Again,
+            Some(ast::Expr::Name(name))
+                if self.caught.iter().any(|caught| caught == name.id.as_str()) =>
+            {
+                Raised::Again
+            }
             Some(raised) => {
                 self.expression(raised, out);
 
@@ -538,12 +646,19 @@ impl Walker<'_> {
         }
 
         // underline the raise and what it raises, not a message that runs on for lines
-        let at = stmt.exc.as_deref().map_or(statement, |raised| match raised {
-            ast::Expr::Call(call) => TextRange::new(statement.start(), call.func.end()),
-            raised => TextRange::new(statement.start(), raised.end()),
-        });
+        let at = stmt
+            .exc
+            .as_deref()
+            .map_or(statement, |raised| match raised {
+                ast::Expr::Call(call) => TextRange::new(statement.start(), call.func.end()),
+                raised => TextRange::new(statement.start(), raised.end()),
+            });
 
-        out.push(Node::Raise { what, at, statement: self.statement });
+        out.push(Node::Raise {
+            what,
+            at,
+            statement: self.statement,
+        });
     }
 }
 
@@ -566,8 +681,15 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                 }
                 visitor::walk_arguments(self, &call.arguments);
 
-                let values = call.arguments.args.iter().chain(call.arguments.keywords.iter().map(|keyword| &keyword.value));
-                let callbacks = values.clone().map(lower).filter(|value| matches!(value, Expr::Name(_) | Expr::Attr(..)));
+                let values = call
+                    .arguments
+                    .args
+                    .iter()
+                    .chain(call.arguments.keywords.iter().map(|keyword| &keyword.value));
+                let callbacks = values
+                    .clone()
+                    .map(lower)
+                    .filter(|value| matches!(value, Expr::Name(_) | Expr::Attr(..)));
 
                 self.out.push(Node::Call {
                     callee: lower(&call.func),
@@ -590,7 +712,11 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                 self.visit_expr(&attribute.value);
 
                 if attribute.ctx.is_load() {
-                    self.out.push(Node::Access { expr: lower(expression), at: attribute.attr.range(), statement });
+                    self.out.push(Node::Access {
+                        expr: lower(expression),
+                        at: attribute.attr.range(),
+                        statement,
+                    });
                 }
             }
 
@@ -602,7 +728,10 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                 if subscript.ctx.is_load() && value != Expr::Unknown {
                     self.out.push(Node::Call {
                         callee: Expr::Attr(Box::new(value), "__getitem__".into()),
-                        args: Args { positional: 1, ..Args::default() },
+                        args: Args {
+                            positional: 1,
+                            ..Args::default()
+                        },
                         at: subscript.range(),
                         statement,
                         implicit: true,
@@ -613,7 +742,8 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
 
             ast::Expr::Named(named) => {
                 self.visit_expr(&named.value);
-                self.walker.assign(&named.target, Bind::Value(lower(&named.value)));
+                self.walker
+                    .assign(&named.target, Bind::Value(lower(&named.value)));
             }
 
             _ => visitor::walk_expr(self, expression),
@@ -630,7 +760,10 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
 fn lower(expression: &ast::Expr) -> Expr {
     match expression {
         ast::Expr::Name(name) => Expr::Name(name.id.to_string()),
-        ast::Expr::Attribute(attribute) => Expr::Attr(Box::new(lower(&attribute.value)), attribute.attr.id.to_string()),
+        ast::Expr::Attribute(attribute) => Expr::Attr(
+            Box::new(lower(&attribute.value)),
+            attribute.attr.id.to_string(),
+        ),
         ast::Expr::Call(call) => Expr::Call(Box::new(lower(&call.func))),
         ast::Expr::Await(awaited) => lower(&awaited.value),
         ast::Expr::Named(named) => lower(&named.value),
@@ -647,27 +780,42 @@ fn annotation(expression: &ast::Expr) -> Expr {
         // "Forward", "module.Forward" and "Forward | None"
         ast::Expr::StringLiteral(string) => {
             let text = string.value.to_str();
-            let text = text.split('|').map(str::trim).find(|part| *part != "None").unwrap_or("");
+            let text = text
+                .split('|')
+                .map(str::trim)
+                .find(|part| *part != "None")
+                .unwrap_or("");
 
-            let identifier = |name: &str| !name.is_empty() && name.chars().all(|character| character.is_alphanumeric() || character == '_');
+            let identifier = |name: &str| {
+                !name.is_empty()
+                    && name
+                        .chars()
+                        .all(|character| character.is_alphanumeric() || character == '_')
+            };
             if !text.split('.').all(identifier) {
                 return Expr::Unknown;
             }
 
             let mut names = text.split('.');
             let first = names.next().unwrap_or("");
-            names.fold(Expr::Name(first.into()), |base, name| Expr::Attr(Box::new(base), name.into()))
+            names.fold(Expr::Name(first.into()), |base, name| {
+                Expr::Attr(Box::new(base), name.into())
+            })
         }
 
         // X | None
-        ast::Expr::BinOp(binary) if binary.op == Operator::BitOr => match (annotation(&binary.left), annotation(&binary.right)) {
-            (Expr::Unknown, right) => right,
-            (left, _) => left,
-        },
+        ast::Expr::BinOp(binary) if binary.op == Operator::BitOr => {
+            match (annotation(&binary.left), annotation(&binary.right)) {
+                (Expr::Unknown, right) => right,
+                (left, _) => left,
+            }
+        }
 
         // Optional[X], Annotated[X, ...], Final[X], ClassVar[X]
         ast::Expr::Subscript(subscript) => match lower(&subscript.value).last() {
-            Some("Optional" | "Final" | "ClassVar" | "Required" | "NotRequired") => annotation(&subscript.slice),
+            Some("Optional" | "Final" | "ClassVar" | "Required" | "NotRequired") => {
+                annotation(&subscript.slice)
+            }
             Some("Annotated") => match subscript.slice.as_ref() {
                 ast::Expr::Tuple(tuple) => tuple.elts.first().map_or(Expr::Unknown, annotation),
                 _ => Expr::Unknown,
@@ -680,7 +828,11 @@ fn annotation(expression: &ast::Expr) -> Expr {
 }
 
 fn arguments(arguments: &ast::Arguments) -> Args {
-    let positional = arguments.args.iter().filter(|argument| !argument.is_starred_expr()).count();
+    let positional = arguments
+        .args
+        .iter()
+        .filter(|argument| !argument.is_starred_expr())
+        .count();
     let keywords = arguments.keywords.iter().filter_map(|keyword| {
         let truth = match &keyword.value {
             ast::Expr::BooleanLiteral(boolean) if boolean.value => Truth::True,
@@ -723,7 +875,8 @@ fn literal(expression: &ast::Expr) -> bool {
 
 /// a literal, or a name that says it's a constant: `PATTERN`, `re.VERBOSE`
 fn constant(expression: &ast::Expr) -> bool {
-    let shouts = |name: &str| name.chars().any(char::is_alphabetic) && !name.chars().any(char::is_lowercase);
+    let shouts =
+        |name: &str| name.chars().any(char::is_alphabetic) && !name.chars().any(char::is_lowercase);
 
     match expression {
         ast::Expr::Name(name) => shouts(&name.id),
@@ -734,7 +887,16 @@ fn constant(expression: &ast::Expr) -> bool {
 
 /// an expression that reads what the world handed the program: `input()`, `sys.argv[1]`, `os.environ["X"]`
 fn outside(expression: &ast::Expr) -> bool {
-    const OUTSIDE: &[&str] = &["input", "argv", "environ", "getenv", "stdin", "readline", "readlines", "read_text"];
+    const OUTSIDE: &[&str] = &[
+        "input",
+        "argv",
+        "environ",
+        "getenv",
+        "stdin",
+        "readline",
+        "readlines",
+        "read_text",
+    ];
 
     struct Names(bool);
     impl<'ast> Visitor<'ast> for Names {
@@ -755,7 +917,20 @@ fn outside(expression: &ast::Expr) -> bool {
 
 /// an expression that's provably a number, so `int()` of it can't fail to parse
 fn numeric(expression: &ast::Expr) -> bool {
-    const NUMBERS: &[&str] = &["len", "round", "abs", "int", "float", "sum", "ord", "floor", "ceil", "time", "monotonic", "perf_counter"];
+    const NUMBERS: &[&str] = &[
+        "len",
+        "round",
+        "abs",
+        "int",
+        "float",
+        "sum",
+        "ord",
+        "floor",
+        "ceil",
+        "time",
+        "monotonic",
+        "perf_counter",
+    ];
 
     match expression {
         ast::Expr::NumberLiteral(_) | ast::Expr::BooleanLiteral(_) => true,
@@ -764,7 +939,9 @@ fn numeric(expression: &ast::Expr) -> bool {
             Operator::Sub | Operator::Div | Operator::FloorDiv | Operator::Pow => true,
             _ => numeric(&binary.left) || numeric(&binary.right),
         },
-        ast::Expr::Call(call) => lower(&call.func).last().is_some_and(|name| NUMBERS.contains(&name)),
+        ast::Expr::Call(call) => lower(&call.func)
+            .last()
+            .is_some_and(|name| NUMBERS.contains(&name)),
         _ => false,
     }
 }
@@ -774,7 +951,13 @@ mod tests {
     use super::*;
 
     fn module(source: &str) -> Module {
-        extract("package.module", Path::new("package/module.py"), source.into(), false, 0)
+        extract(
+            "package.module",
+            Path::new("package/module.py"),
+            source.into(),
+            false,
+            0,
+        )
     }
 
     #[test]
@@ -794,24 +977,54 @@ mod tests {
              \x20   def inner(): pass\n",
         );
 
-        let names: Vec<&str> = module.funcs.iter().map(|function| function.qualname.as_str()).collect();
-        assert_eq!(names, ["<module>", "Store.__init__", "Store.size", "load", "inner"]);
+        let names: Vec<&str> = module
+            .funcs
+            .iter()
+            .map(|function| function.qualname.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["<module>", "Store.__init__", "Store.size", "load", "inner"]
+        );
 
         let top = &module.funcs[0].locals;
-        assert_eq!(top["os"], [Bind::Import(Import { module: "os".into(), name: None })]);
-        assert_eq!(top["sibling"], [Bind::Import(Import { module: "package".into(), name: Some("sibling".into()) })]);
-        assert_eq!(top["renamed"], [Bind::Import(Import { module: "other".into(), name: Some("thing".into()) })]);
+        assert_eq!(
+            top["os"],
+            [Bind::Import(Import {
+                module: "os".into(),
+                name: None
+            })]
+        );
+        assert_eq!(
+            top["sibling"],
+            [Bind::Import(Import {
+                module: "package".into(),
+                name: Some("sibling".into())
+            })]
+        );
+        assert_eq!(
+            top["renamed"],
+            [Bind::Import(Import {
+                module: "other".into(),
+                name: Some("thing".into())
+            })]
+        );
 
         let store = &module.classes[0];
         assert_eq!(module.funcs[2].kind, FnKind::Property);
         assert!(store.attrs.contains_key("path") && store.attrs.contains_key("limit"));
-        assert_eq!(module.funcs[3].locals["store"], [Bind::Annot(Expr::Name("Store".into()))]);
+        assert_eq!(
+            module.funcs[3].locals["store"],
+            [Bind::Annot(Expr::Name("Store".into()))]
+        );
         assert_eq!(module.funcs[4].parent, Some(3));
     }
 
     #[test]
     fn ignore_comments() {
-        let module = module("x = 1  # ra: ignore[OSError, ValueError]\ny = 2  # RaiseAttention: IGNORE\n# ra: strict\n");
+        let module = module(
+            "x = 1  # ra: ignore[OSError, ValueError]\ny = 2  # RaiseAttention: IGNORE\n# ra: strict\n",
+        );
 
         assert_eq!(module.ignores[&0].classes, ["OSError", "ValueError"]);
         assert!(module.ignores[&1].bare);

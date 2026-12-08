@@ -1,0 +1,11 @@
+id = "raiseattention"
+name = "RaiseAttention"
+description = "where haven't you caught your exceptions? uncaught exceptions in python, as you type"
+version = "2026.12.8"
+schema_version = 1
+authors = ["Mark Joshwel <mark@joshwel.co>"]
+repository = "https://github.com/markjoshwel/RaiseAttention"
+
+[language_servers.raiseattention]
+name = "RaiseAttention"
+languages = ["Python"]

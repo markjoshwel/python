@@ -77,12 +77,17 @@ impl Config {
         if let Ok(text) = std::fs::read_to_string(&shared) {
             // a pyproject.toml that's broken elsewhere is someone else's to report
             let config = match toml::from_str::<toml::Table>(&text) {
-                Ok(table) => table.get("tool").and_then(|tool| tool.get("raiseattention")).cloned(),
+                Ok(table) => table
+                    .get("tool")
+                    .and_then(|tool| tool.get("raiseattention"))
+                    .cloned(),
                 Err(_) => None,
             };
 
             if let Some(config) = config {
-                return config.try_into().map_err(|error| format!("{}: [tool.raiseattention]: {error}", shared.display()));
+                return config.try_into().map_err(|error| {
+                    format!("{}: [tool.raiseattention]: {error}", shared.display())
+                });
             }
         }
 
@@ -93,16 +98,30 @@ impl Config {
 /// the nearest directory at or above `start` that looks like a project's root
 pub fn find_root(start: &Path) -> PathBuf {
     let start = start.canonicalize().unwrap_or_else(|_| start.into());
-    let start = if start.is_file() { start.parent().unwrap_or(&start).to_path_buf() } else { start };
+    let start = if start.is_file() {
+        start.parent().unwrap_or(&start).to_path_buf()
+    } else {
+        start
+    };
 
     let markers = ["raiseattention.toml", "pyproject.toml", ".git"];
-    let root = start.ancestors().find(|directory| markers.iter().any(|marker| directory.join(marker).exists()));
+    let root = start
+        .ancestors()
+        .find(|directory| markers.iter().any(|marker| directory.join(marker).exists()));
 
     root.unwrap_or(&start).into()
 }
 
 /// where tests live
-const TESTS: &[&str] = &["tests/**", "test/**", "**/tests/**", "**/test/**", "**/test_*.py", "**/*_test.py", "**/conftest.py"];
+const TESTS: &[&str] = &[
+    "tests/**",
+    "test/**",
+    "**/tests/**",
+    "**/test/**",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/conftest.py",
+];
 
 /// how far from the project's own code we'll read installed source
 const MAX_DEPTH: u8 = 6;
@@ -127,10 +146,18 @@ pub type Cache = HashMap<PathBuf, (u64, Rc<Module>)>;
 
 impl World {
     /// read the project at `root`, with `open` standing in for files an editor hasn't saved
-    pub fn open(root: &Path, config: Config, open: &HashMap<PathBuf, String>, cache: Cache) -> Result<World, String> {
+    pub fn open(
+        root: &Path,
+        config: Config,
+        open: &HashMap<PathBuf, String>,
+        cache: Cache,
+    ) -> Result<World, String> {
         let mut know = Knowledge::bundled();
         for (name, raises) in &config.raises {
-            know.know(name, parse_raises(raises).map_err(|error| format!("raises: \"{name}\": {error}"))?);
+            know.know(
+                name,
+                parse_raises(raises).map_err(|error| format!("raises: \"{name}\": {error}"))?,
+            );
         }
         know.allow.extend(config.allow.iter().cloned());
 
@@ -162,7 +189,9 @@ impl World {
             let path = entry.path();
             let relative = path.strip_prefix(root).unwrap_or(path);
 
-            if path.extension().is_some_and(|extension| extension == "py") && !exclude.is_match(relative) {
+            if path.extension().is_some_and(|extension| extension == "py")
+                && !exclude.is_match(relative)
+            {
                 paths.push(path.to_path_buf());
             }
         }
@@ -178,7 +207,9 @@ impl World {
             };
 
             let (name, alias) = module_names(root, &path);
-            let module = cached(&mut world.cache, &path, source, |source| extract(&name, &path, source, false, 0));
+            let module = cached(&mut world.cache, &path, source, |source| {
+                extract(&name, &path, source, false, 0)
+            });
             let index = world.modules.len() as u32;
 
             world.modules.push(module);
@@ -203,7 +234,9 @@ impl World {
         } else {
             self.installed(name).and_then(|path| {
                 let source = std::fs::read_to_string(&path).ok()?;
-                let module = cached(&mut self.cache, &path, source, |source| extract(name, &path, source, true, from_depth + 1));
+                let module = cached(&mut self.cache, &path, source, |source| {
+                    extract(name, &path, source, true, from_depth + 1)
+                });
 
                 self.modules.push(module);
                 Some(self.modules.len() as u32 - 1)
@@ -239,7 +272,11 @@ impl World {
         }
 
         let relative = module.path.strip_prefix(&self.root).unwrap_or(&module.path);
-        let overridden = self.overrides.iter().rev().find(|(paths, _)| paths.is_match(relative));
+        let overridden = self
+            .overrides
+            .iter()
+            .rev()
+            .find(|(paths, _)| paths.is_match(relative));
 
         overridden.map_or(self.config.level, |(_, level)| *level)
     }
@@ -255,7 +292,12 @@ fn globs(patterns: &[String]) -> Result<GlobSet, String> {
 }
 
 /// a module's skeleton, from the cache if its source hasn't changed
-fn cached(cache: &mut Cache, path: &Path, source: String, extract: impl FnOnce(String) -> Module) -> Rc<Module> {
+fn cached(
+    cache: &mut Cache,
+    path: &Path,
+    source: String,
+    extract: impl FnOnce(String) -> Module,
+) -> Rc<Module> {
     use std::hash::{DefaultHasher, Hash, Hasher};
 
     let mut hasher = DefaultHasher::new();
@@ -280,7 +322,10 @@ fn cached(cache: &mut Cache, path: &Path, source: String, extract: impl FnOnce(S
 fn module_names(root: &Path, path: &Path) -> (String, Option<String>) {
     let dotted = |base: &Path| {
         let relative = path.strip_prefix(base).unwrap_or(path).with_extension("");
-        let mut parts: Vec<String> = relative.iter().map(|part| part.to_string_lossy().into_owned()).collect();
+        let mut parts: Vec<String> = relative
+            .iter()
+            .map(|part| part.to_string_lossy().into_owned())
+            .collect();
 
         if parts.last().is_some_and(|last| last == "__init__") {
             parts.pop();
@@ -294,7 +339,11 @@ fn module_names(root: &Path, path: &Path) -> (String, Option<String>) {
     }
 
     let source = root.join("src");
-    let by_path = dotted(if path.starts_with(&source) { &source } else { root });
+    let by_path = dotted(if path.starts_with(&source) {
+        &source
+    } else {
+        root
+    });
 
     if top == path.parent().unwrap_or(root) {
         (by_path, None)
@@ -310,13 +359,22 @@ fn module_names(root: &Path, path: &Path) -> (String, Option<String>) {
 fn site_packages(root: &Path, config: &Config) -> Vec<PathBuf> {
     let configured = config.venv.as_ref().map(|venv| root.join(venv));
     let active = std::env::var_os("VIRTUAL_ENV").map(PathBuf::from);
-    let candidates = [configured, Some(root.join(".venv")), Some(root.join("venv")), active];
+    let candidates = [
+        configured,
+        Some(root.join(".venv")),
+        Some(root.join("venv")),
+        active,
+    ];
 
     for venv in candidates.into_iter().flatten() {
         let mut found = vec![venv.join("Lib/site-packages")];
 
         if let Ok(entries) = std::fs::read_dir(venv.join("lib")) {
-            found.extend(entries.flatten().map(|entry| entry.path().join("site-packages")));
+            found.extend(
+                entries
+                    .flatten()
+                    .map(|entry| entry.path().join("site-packages")),
+            );
         }
 
         found.retain(|directory| directory.is_dir());
@@ -340,17 +398,29 @@ fn standard_library(venv: &Path) -> Vec<PathBuf> {
 
     let setting = |key: &str| {
         let lines = config.lines().filter_map(|line| line.split_once('='));
-        lines.clone().find(|(name, _)| name.trim() == key).map(|(_, value)| value.trim().to_string())
+        lines
+            .clone()
+            .find(|(name, _)| name.trim() == key)
+            .map(|(_, value)| value.trim().to_string())
     };
-    let (Some(home), Some(version)) = (setting("home"), setting("version").or_else(|| setting("version_info"))) else {
+    let (Some(home), Some(version)) = (
+        setting("home"),
+        setting("version").or_else(|| setting("version_info")),
+    ) else {
         return Vec::new();
     };
 
     let minor: Vec<&str> = version.split('.').take(2).collect();
     let home = PathBuf::from(home);
-    let places = [home.join(format!("../lib/python{}", minor.join("."))), home.join("Lib")];
+    let places = [
+        home.join(format!("../lib/python{}", minor.join("."))),
+        home.join("Lib"),
+    ];
 
-    places.into_iter().filter(|place| place.join("os.py").is_file()).collect()
+    places
+        .into_iter()
+        .filter(|place| place.join("os.py").is_file())
+        .collect()
 }
 
 #[cfg(test)]
@@ -359,15 +429,25 @@ mod tests {
 
     #[test]
     fn names_come_from_packages_or_paths() {
-        let root = std::env::temp_dir().join(format!("raiseattention-names-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("raiseattention-names-{}", std::process::id()));
         let package = root.join("src/package/inner");
         std::fs::create_dir_all(&package).unwrap();
         std::fs::write(root.join("src/package/__init__.py"), "").unwrap();
         std::fs::write(package.join("__init__.py"), "").unwrap();
 
-        assert_eq!(module_names(&root, &package.join("module.py")).0, "package.inner.module");
-        assert_eq!(module_names(&root, &package.join("__init__.py")).0, "package.inner");
-        assert_eq!(module_names(&root, &root.join("scripts/tool.py")), ("scripts.tool".into(), None));
+        assert_eq!(
+            module_names(&root, &package.join("module.py")).0,
+            "package.inner.module"
+        );
+        assert_eq!(
+            module_names(&root, &package.join("__init__.py")).0,
+            "package.inner"
+        );
+        assert_eq!(
+            module_names(&root, &root.join("scripts/tool.py")),
+            ("scripts.tool".into(), None)
+        );
         assert_eq!(module_names(&root, &root.join("src/loose.py")).0, "loose");
 
         std::fs::remove_dir_all(&root).unwrap();

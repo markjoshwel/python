@@ -167,7 +167,12 @@ pub struct Raise {
 impl Raise {
     /// whether a call with these arguments can raise it
     pub fn applies(&self, args: &Args) -> bool {
-        let keyword = |name: &str| args.keywords.iter().find(|(key, _)| key == name).map(|(_, truth)| *truth);
+        let keyword = |name: &str| {
+            args.keywords
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, truth)| *truth)
+        };
 
         self.guards.iter().all(|guard| match guard {
             Guard::If(name) => !matches!(keyword(name), None | Some(Truth::False)),
@@ -225,7 +230,8 @@ impl Knowledge {
                 continue;
             }
 
-            self.line(line).map_err(|error| format!("line {}: {error}", number + 1))?;
+            self.line(line)
+                .map_err(|error| format!("line {}: {error}", number + 1))?;
         }
 
         Ok(())
@@ -240,18 +246,29 @@ impl Knowledge {
 
             "class" => {
                 let (name, bases) = rest.split_once('(').ok_or("expected `class Name(Base)`")?;
-                let bases = bases.trim_end_matches(')').split(',').map(|base| base.trim().to_string());
+                let bases = bases
+                    .trim_end_matches(')')
+                    .split(',')
+                    .map(|base| base.trim().to_string());
 
-                self.bases.insert(name.trim().into(), bases.filter(|base| !base.is_empty()).collect());
+                self.bases.insert(
+                    name.trim().into(),
+                    bases.filter(|base| !base.is_empty()).collect(),
+                );
             }
 
             "alias" => {
-                let (alias, class) = rest.split_once(' ').ok_or("expected `alias other.Name its.Name`")?;
-                self.aliases.insert(alias.trim().into(), class.trim().into());
+                let (alias, class) = rest
+                    .split_once(' ')
+                    .ok_or("expected `alias other.Name its.Name`")?;
+                self.aliases
+                    .insert(alias.trim().into(), class.trim().into());
             }
 
             "duck" => {
-                let (name, target) = rest.split_once(':').ok_or("expected `duck name: qualified.name`")?;
+                let (name, target) = rest
+                    .split_once(':')
+                    .ok_or("expected `duck name: qualified.name`")?;
                 self.ducks.insert(name.trim().into(), target.trim().into());
             }
 
@@ -343,7 +360,9 @@ impl Knowledge {
 
     /// whether there's an entry for exactly this name
     pub fn speaks_for(&self, name: &str) -> bool {
-        self.raises.contains_key(name) || self.returns.contains_key(name) || self.attributes.contains_key(name)
+        self.raises.contains_key(name)
+            || self.returns.contains_key(name)
+            || self.attributes.contains_key(name)
     }
 
     pub fn calls(&self, name: &str) -> bool {
@@ -360,14 +379,21 @@ fn expand(names: &str) -> Vec<String> {
         return vec![names.into()];
     };
 
-    choices.split(',').map(|choice| format!("{before}{}{after}", choice.trim())).collect()
+    choices
+        .split(',')
+        .map(|choice| format!("{before}{}{after}", choice.trim()))
+        .collect()
 }
 
 /// `OSError, CalledProcessError if check, ValueError! unless literal`, or `-` for nothing
 pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
     let mut raises = Vec::new();
 
-    for item in text.split(',').map(str::trim).filter(|item| !item.is_empty() && *item != "-") {
+    for item in text
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty() && *item != "-")
+    {
         let mut words = item.split_whitespace();
         let class = words.next().unwrap_or_default();
 
@@ -380,7 +406,9 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
 
         let mut guards = Vec::new();
         while let Some(word) = words.next() {
-            let value = words.next().ok_or_else(|| format!("`{word}` needs something after it"))?;
+            let value = words
+                .next()
+                .ok_or_else(|| format!("`{word}` needs something after it"))?;
 
             guards.push(match (word, value) {
                 ("if", "outside") => Guard::IfOutside,
@@ -395,7 +423,11 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
             });
         }
 
-        raises.push(Raise { class: class.into(), kind, guards });
+        raises.push(Raise {
+            class: class.into(),
+            kind,
+            guards,
+        });
     }
 
     Ok(raises)
@@ -426,14 +458,27 @@ mod tests {
 
         assert_eq!(knowledge.raises("os.unlink").unwrap()[0].class, "OSError");
         assert_eq!(knowledge.raises("print").unwrap().len(), 0);
-        assert_eq!(knowledge.bases("json.JSONDecodeError").unwrap(), ["ValueError"]);
-        assert_eq!(knowledge.class("json.decoder.JSONDecodeError"), "json.JSONDecodeError");
+        assert_eq!(
+            knowledge.bases("json.JSONDecodeError").unwrap(),
+            ["ValueError"]
+        );
+        assert_eq!(
+            knowledge.class("json.decoder.JSONDecodeError"),
+            "json.JSONDecodeError"
+        );
         assert_eq!(knowledge.class("socket.timeout"), "TimeoutError");
         assert_eq!(knowledge.class("OSError"), "OSError");
         assert_eq!(knowledge.returns("open"), Some("io.TextIOWrapper"));
-        assert_eq!(knowledge.attribute("pathlib.Path.parent"), Some("pathlib.Path"));
+        assert_eq!(
+            knowledge.attribute("pathlib.Path.parent"),
+            Some("pathlib.Path")
+        );
         assert_eq!(knowledge.duck("read_text"), Some("pathlib.Path.read_text"));
-        assert!(knowledge.speaks_of("json.loads") && knowledge.speaks_of("pathlib.Path") && knowledge.speaks_of("json"));
+        assert!(
+            knowledge.speaks_of("json.loads")
+                && knowledge.speaks_of("pathlib.Path")
+                && knowledge.speaks_of("json")
+        );
         assert!(knowledge.speaks_for("json.loads") && !knowledge.speaks_for("pathlib.Path"));
         assert!(!knowledge.speaks_of("json.dumps"));
     }
@@ -441,14 +486,26 @@ mod tests {
     #[test]
     fn guards_read_the_arguments() {
         let raises = parse_raises("CalledProcessError if check, StopIteration unless 2").unwrap();
-        let checked = Args { keywords: vec![("check".into(), Truth::True)], ..Args::default() };
-        let unchecked = Args { keywords: vec![("check".into(), Truth::False)], ..Args::default() };
-        let defaulted = Args { positional: 2, ..Args::default() };
+        let checked = Args {
+            keywords: vec![("check".into(), Truth::True)],
+            ..Args::default()
+        };
+        let unchecked = Args {
+            keywords: vec![("check".into(), Truth::False)],
+            ..Args::default()
+        };
+        let defaulted = Args {
+            positional: 2,
+            ..Args::default()
+        };
 
         assert!(raises[0].applies(&checked));
         assert!(!raises[0].applies(&unchecked));
         assert!(!raises[0].applies(&Args::default()));
-        assert!(raises[1].applies(&Args { positional: 1, ..Args::default() }));
+        assert!(raises[1].applies(&Args {
+            positional: 1,
+            ..Args::default()
+        }));
         assert!(!raises[1].applies(&defaulted));
     }
 

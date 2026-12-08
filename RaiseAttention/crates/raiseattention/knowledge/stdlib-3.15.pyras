@@ -404,6 +404,7 @@ alias xml.error xml.ExpatError
 alias zipfile.BadZipfile zipfile.BadZipFile
 alias zipfile.error zipfile.BadZipFile
 
+_thread.exit: SystemExit
 _thread.stack_size: RuntimeError, ValueError
 agen.__anext__: StopAsyncIteration, StopIteration
 agen.aclose: RuntimeError, StopAsyncIteration
@@ -416,6 +417,7 @@ array.byteswap: RuntimeError
 array.extend: TypeError
 array.fromfile: EOFError
 array.fromunicode: ValueError
+array.index: ValueError
 array.tounicode: ValueError
 ast.AST: DeprecationWarning
 ast.literal_eval: MemoryError, RecursionError, SyntaxError, TypeError, ValueError
@@ -429,11 +431,17 @@ asyncio.Condition.wait: RuntimeError
 asyncio.Future.cancel: asyncio.CancelledError
 asyncio.Future.exception: asyncio.CancelledError, asyncio.InvalidStateError
 asyncio.Future.result: asyncio.CancelledError, asyncio.InvalidStateError
+asyncio.Future.set_exception: asyncio.InvalidStateError
+asyncio.Future.set_result: asyncio.InvalidStateError
 asyncio.Lock.release: RuntimeError
-asyncio.Queue.get_nowait: asyncio.QueueEmpty
-asyncio.Queue.put_nowait: asyncio.QueueFull
+asyncio.Queue.get: asyncio.QueueShutDown
+asyncio.Queue.get_nowait: asyncio.QueueEmpty, asyncio.QueueShutDown
+asyncio.Queue.put: asyncio.QueueShutDown
+asyncio.Queue.put_nowait: asyncio.QueueFull, asyncio.QueueShutDown
 asyncio.Queue.shutdown: asyncio.QueueShutDown
+asyncio.Queue.task_done: ValueError
 asyncio.Semaphore: ValueError
+asyncio.StreamReader.readexactly: asyncio.IncompleteReadError
 asyncio.StreamReader.readuntil: asyncio.IncompleteReadError, asyncio.LimitOverrunError
 asyncio.Task.cancel: asyncio.CancelledError
 asyncio.Task.cancelled: asyncio.CancelledError
@@ -447,15 +455,23 @@ asyncio.as_completed: TimeoutError
 asyncio.create_task: RuntimeError
 asyncio.ensure_future: TypeError
 asyncio.gather: asyncio.CancelledError
+asyncio.get_running_loop: RuntimeError
+asyncio.loop.call_soon_threadsafe: RuntimeError
 asyncio.loop.create_datagram_endpoint: OSError
+asyncio.loop.sendfile: asyncio.SendfileNotAvailableError
 asyncio.loop.shutdown_default_executor: RuntimeError
 asyncio.loop.sock_connect: OSError
+asyncio.loop.sock_sendfile: asyncio.SendfileNotAvailableError
 asyncio.shield: asyncio.CancelledError
 asyncio.wait_for: TimeoutError
 base64.a85decode: ValueError
 base64.b16decode: binascii.Error
 base64.b32decode: binascii.Error
 base64.b64decode: binascii.Error
+bdb.Bdb.dispatch_call: bdb.BdbQuit
+bdb.Bdb.dispatch_exception: bdb.BdbQuit
+bdb.Bdb.dispatch_line: bdb.BdbQuit
+bdb.Bdb.dispatch_return: bdb.BdbQuit
 bdb.Bdb.get_bpbynumber: ValueError
 bdb.Bdb.set_quit: bdb.BdbQuit
 binascii.a2b_ascii85: binascii.Error
@@ -480,12 +496,21 @@ code.InteractiveConsole.raw_input: EOFError
 code.InteractiveInterpreter.runsource: SyntaxError
 code.compile_command: OverflowError, SyntaxError, ValueError
 codecs.EncodedFile: ValueError
+codecs.charmap_build: TypeError
+codecs.getdecoder: LookupError
+codecs.getencoder: LookupError
+codecs.getincrementaldecoder: LookupError
+codecs.getincrementalencoder: LookupError
+codecs.getreader: LookupError
+codecs.getwriter: LookupError
 codecs.lookup: LookupError
 codecs.open: ValueError
 codecs.register_error: IndexError
 codecs.strict_errors: UnicodeError
 codeop.compile_command: OverflowError, SyntaxError, ValueError
+collections.OrderedDict.move_to_end: KeyError
 collections.UserDict.popitem: KeyError
+collections.abc.Sequence.index: ValueError
 collections.defaultdict.__missing__: KeyError
 collections.deque.index: ValueError
 collections.deque.insert: IndexError
@@ -528,13 +553,17 @@ ctypes._Pointer: TypeError
 ctypes.dllist: OSError
 ctypes.prototype: OSError
 curses.halfdelay: curses.error
+curses.keyname: ValueError
+curses.setupterm: curses.error
 curses.window.addch: curses.error
 curses.window.addstr: curses.error
 curses.window.get_wch: curses.error
+curses.window.is_linetouched: curses.error
 curses.window.mvwin: curses.error
 dataclasses.asdict: TypeError
 dataclasses.astuple: TypeError
 dataclasses.dataclass: TypeError, ValueError
+dataclasses.fields: TypeError
 dataclasses.replace: TypeError, ValueError
 datetime.date: ValueError
 datetime.date.fromtimestamp: OSError, OverflowError
@@ -554,8 +583,9 @@ datetime.tzinfo.tzname: NotImplementedError
 datetime.tzinfo.utcoffset: NotImplementedError
 datetime.utcfromtimestamp: OSError, OverflowError
 datetime.utctimetuple: OverflowError
-decimal.Decimal: TypeError
+decimal.Decimal: OverflowError, TypeError, ValueError
 decimal.FloatOperation: decimal.FloatOperation
+decimal.localcontext: TypeError, ValueError
 dict: KeyError, TypeError
 dict.pop: KeyError
 dict.popitem: KeyError
@@ -577,6 +607,8 @@ email.mime.image.MIMEImage: TypeError
 email.mime.nonmultipart.MIMENonMultipart: email.MultipartConversionError
 email.policy.Policy.header_max_count: ValueError
 email.utils.parsedate_to_datetime: ValueError
+enum.Enum._add_alias_: NameError
+enum.Enum._add_value_alias_: ValueError
 enum.EnumCheck: ValueError
 enum.EnumType.__getitem__: KeyError
 enum.unique: ValueError
@@ -585,22 +617,26 @@ fcntl.flock: OSError
 fcntl.ioctl: OSError
 fcntl.lockf: OSError
 float: OverflowError
+float.as_integer_ratio: OverflowError, ValueError
 float.from_number: OverflowError
 format: TypeError
 fractions.Fraction: ZeroDivisionError
 ftplib.FTP.delete: ftplib.error_perm, ftplib.error_reply
 ftplib.FTP.transfercmd: ftplib.error_reply
+ftplib.FTP.voidcmd: ftplib.error_reply
 functools.partial: TypeError
 functools.update_wrapper: AttributeError
 gc.collect: ValueError
 generator.__next__: StopIteration
-generator.close: RuntimeError
+generator.close: GeneratorExit, RuntimeError
 generator.send: StopIteration
 generator.throw: StopIteration
 getattr: AttributeError
 getopt.getopt: getopt.GetoptError
 getpass.getuser: OSError
 gettext.translation: OSError
+graphlib.TopologicalSorter.add: ValueError
+graphlib.TopologicalSorter.done: ValueError
 graphlib.TopologicalSorter.prepare: ValueError
 graphlib.TopologicalSorter.static_order: graphlib.CycleError
 grp.getgrgid: KeyError
@@ -612,17 +648,27 @@ heapq.heappop_max: IndexError
 heapq.heapreplace: IndexError
 heapq.heapreplace_max: IndexError
 http.client.HTTPConnection.request: ConnectionError
+http.cookiejar.CookieJar.clear: KeyError
 http.cookiejar.FileCookieJar.load: OSError, http.LoadError
 http.cookiejar.FileCookieJar.save: NotImplementedError, ValueError
 http.server.HTTPSServer: RuntimeError
 importlib.abc.ExecutionLoader.get_filename: ImportError
+importlib.abc.InspectLoader.get_code: ImportError
+importlib.abc.InspectLoader.get_source: ImportError
 importlib.abc.InspectLoader.is_package: ImportError
+importlib.abc.MetaPathFinder.discover: ValueError
+importlib.abc.PathEntryFinder.discover: ValueError
 importlib.abc.ResourceLoader.get_data: OSError
 importlib.abc.SourceLoader: NotImplementedError
 importlib.abc.SourceLoader.set_data: PermissionError
 importlib.machinery.FileFinder.path_hook: ImportError
 importlib.machinery.NamespacePath: ModuleNotFoundError
 importlib.metadata.PackagePath.locate: NotImplementedError
+importlib.metadata.distribution: importlib.PackageNotFoundError
+importlib.metadata.files: importlib.PackageNotFoundError
+importlib.metadata.metadata: importlib.MetadataNotFound, importlib.PackageNotFoundError
+importlib.metadata.requires: importlib.PackageNotFoundError
+importlib.metadata.version: importlib.PackageNotFoundError
 importlib.resources.abc.ResourceReader.is_resource: FileNotFoundError
 importlib.resources.abc.ResourceReader.open_resource: FileNotFoundError
 importlib.resources.abc.ResourceReader.resource_path: FileNotFoundError
@@ -640,6 +686,7 @@ inspect.getgeneratorlocals: TypeError
 inspect.getsource: OSError, TypeError
 inspect.getsourcefile: OSError, TypeError
 inspect.getsourcelines: OSError, TypeError
+inspect.signature: TypeError, ValueError
 inspect.unwrap: ValueError
 int.to_bytes: OverflowError
 io.BufferedIOBase: BlockingIOError
@@ -662,7 +709,8 @@ io.IOBase.writable: OSError
 io.TextIOBase.detach: io.UnsupportedOperation
 io.TextIOWrapper: BlockingIOError
 ipaddress.IPv4Address: ipaddress.AddressValueError
-ipaddress.IPv4Network: TypeError, ValueError, ipaddress.AddressValueError, ipaddress.NetmaskValueError
+ipaddress.IPv4Network: ValueError, ipaddress.AddressValueError, ipaddress.NetmaskValueError
+ipaddress.IPv4Network.address_exclude: ValueError
 ipaddress.IPv6Address: ipaddress.AddressValueError
 ipaddress.IPv6Network: ValueError, ipaddress.AddressValueError, ipaddress.NetmaskValueError
 ipaddress.collapse_addresses: TypeError
@@ -693,6 +741,7 @@ mailbox.MH.get_folder: mailbox.NoSuchMailboxError
 mailbox.MH.remove_folder: mailbox.NotEmptyError
 mailbox.Mailbox.__delitem__: KeyError
 mailbox.Mailbox.__getitem__: KeyError
+mailbox.Mailbox.__setitem__: KeyError
 mailbox.Mailbox.discard: KeyError
 mailbox.Mailbox.get: KeyError
 mailbox.Mailbox.get_bytes: KeyError
@@ -706,17 +755,25 @@ mailbox.Maildir.get_folder: mailbox.NoSuchMailboxError
 mailbox.Maildir.remove_folder: mailbox.NotEmptyError
 map: ValueError
 marshal.dump: ValueError
+marshal.dumps: ValueError
 marshal.load: EOFError, TypeError, ValueError
 marshal.loads: EOFError, TypeError, ValueError
+math.integer.comb: ValueError
+math.integer.perm: ValueError
 math.pow: ValueError
 math.remainder: ValueError
+math.sumprod: ValueError
 max: ValueError
+memoryview.index: ValueError
 min: ValueError
 mmap.move: TypeError
 mmap.resize: OSError, TypeError, ValueError
 mmap.write: TypeError, ValueError
 mmap.write_byte: TypeError
+msvcrt.get_osfhandle: OSError
 msvcrt.heapmin: OSError
+msvcrt.locking: OSError
+multiprocessing.JoinableQueue.task_done: ValueError
 multiprocessing.Lock.release: ValueError
 multiprocessing.Process.close: ValueError
 multiprocessing.Process.interrupt: KeyboardInterrupt
@@ -729,7 +786,9 @@ multiprocessing.RLock.release: AssertionError
 multiprocessing.Semaphore.get_value: NotImplementedError
 multiprocessing.SimpleQueue.empty: OSError
 multiprocessing.connection.Client: multiprocessing.AuthenticationError
-multiprocessing.connection.Connection.recv_bytes_into: multiprocessing.BufferTooShort
+multiprocessing.connection.Connection.recv: EOFError
+multiprocessing.connection.Connection.recv_bytes: EOFError
+multiprocessing.connection.Connection.recv_bytes_into: EOFError, multiprocessing.BufferTooShort
 multiprocessing.connection.Connection.send: ValueError
 multiprocessing.connection.Connection.send_bytes: ValueError
 multiprocessing.connection.Listener: multiprocessing.AuthenticationError
@@ -744,6 +803,8 @@ multiprocessing.managers.BaseProxy._callmethod: multiprocessing.RemoteError
 multiprocessing.pool.AsyncResult.get: multiprocessing.TimeoutError
 multiprocessing.pool.AsyncResult.successful: ValueError
 multiprocessing.pool.Pool.imap: multiprocessing.TimeoutError
+multiprocessing.set_start_method: RuntimeError
+multiprocessing.shared_memory.ShareableList.index: ValueError
 netrc.netrc: FileNotFoundError, netrc.NetrcParseError
 next: StopIteration
 open: OSError
@@ -768,14 +829,21 @@ os.fspath: TypeError
 os.get_terminal_size: OSError
 os.getloadavg: OSError
 os.listdrives: OSError
+os.listmounts: OSError
 os.listvolumes: OSError
 os.makedirs: FileExistsError
 os.mkdir: FileExistsError, FileNotFoundError
+os.path.commonpath: ValueError
+os.path.getatime: OSError
+os.path.getctime: OSError
+os.path.getmtime: OSError
+os.path.getsize: OSError
 os.path.realpath: FileNotFoundError, OSError
 os.path.relpath: ValueError
 os.pathconf: OSError, ValueError
 os.posix_spawn: NotImplementedError
 os.remove: FileNotFoundError, OSError
+os.removedirs: OSError
 os.rename: FileExistsError, IsADirectoryError, NotADirectoryError, OSError
 os.replace: OSError
 os.rmdir: FileNotFoundError, OSError
@@ -810,9 +878,10 @@ plistlib.dump: OverflowError, TypeError
 plistlib.load: plistlib.InvalidFileException
 pprint.isrecursive: RecursionError
 py_compile.compile: FileExistsError, py_compile.PyCompileError
-queue.Queue.get: queue.Empty
-queue.Queue.put: queue.Full
+queue.Queue.get: queue.Empty, queue.ShutDown
+queue.Queue.put: queue.Full, queue.ShutDown
 queue.Queue.shutdown: queue.ShutDown
+queue.Queue.task_done: ValueError
 queue.SimpleQueue.get: queue.Empty
 random.SystemRandom: NotImplementedError
 random.choice: IndexError
@@ -823,7 +892,9 @@ re.Match.end: IndexError
 re.Match.group: IndexError
 re.Match.start: IndexError
 repr: RuntimeError
+resource.getrlimit: OSError, ValueError
 resource.getrusage: OSError, ValueError
+resource.prlimit: PermissionError, ProcessLookupError
 resource.setrlimit: OSError, ValueError
 sched.scheduler.cancel: ValueError
 select.poll.modify: OSError
@@ -832,6 +903,10 @@ selectors.BaseSelector.get_key: KeyError
 selectors.BaseSelector.modify: KeyError, ValueError
 selectors.BaseSelector.register: KeyError, ValueError
 selectors.BaseSelector.unregister: KeyError, ValueError
+sequence.index: ValueError
+sequence.remove: ValueError
+set.pop: KeyError
+set.remove: KeyError
 shelve.Shelf.close: ValueError
 shelve.open: shelve.ShelveError
 shutil.copyfile: OSError, shutil.SameFileError
@@ -841,10 +916,13 @@ signal.pthread_kill: InterruptedError
 signal.set_wakeup_fd: ValueError
 signal.signal: AttributeError, ValueError
 signal.sigwaitinfo: InterruptedError
+signal.strsignal: ValueError
 site.makepath: OSError
 smtplib.SMTP: TimeoutError, smtplib.SMTPConnectError
 smtplib.SMTP.docmd: smtplib.SMTPServerDisconnected
 smtplib.SMTP.send_message: ValueError, smtplib.SMTPNotSupportedError
+socket.CMSG_LEN: OverflowError
+socket.CMSG_SPACE: OverflowError
 socket.create_server: ValueError
 socket.inet_aton: OSError
 socket.inet_ntoa: OSError
@@ -865,12 +943,15 @@ ssl.SSLContext.wrap_socket: ValueError, ssl.SSLError
 ssl.SSLObject: ssl.SSLWantReadError
 ssl.SSLSocket.get_channel_binding: ValueError
 ssl.SSLSocket.getpeercert: ValueError
+ssl.SSLSocket.read: ssl.SSLWantReadError, ssl.SSLWantWriteError
 ssl.SSLSocket.verify_client_post_handshake: NotImplementedError, ssl.SSLError
+ssl.SSLSocket.write: ssl.SSLWantReadError, ssl.SSLWantWriteError
 statistics.NormalDist: statistics.StatisticsError
 statistics.NormalDist.from_samples: statistics.StatisticsError
 statistics.correlation: statistics.StatisticsError
 statistics.covariance: statistics.StatisticsError
 statistics.fmean: ValueError, statistics.StatisticsError
+statistics.geometric_mean: statistics.StatisticsError
 statistics.harmonic_mean: statistics.StatisticsError
 statistics.kde: statistics.StatisticsError
 statistics.kde_random: statistics.StatisticsError
@@ -880,6 +961,9 @@ statistics.median: statistics.StatisticsError
 statistics.median_high: statistics.StatisticsError
 statistics.median_low: statistics.StatisticsError
 statistics.mode: statistics.StatisticsError
+statistics.pvariance: statistics.StatisticsError
+statistics.quantiles: statistics.StatisticsError
+statistics.variance: statistics.StatisticsError
 str.encode: UnicodeError
 str.index: ValueError
 str.join: TypeError
@@ -896,21 +980,28 @@ subprocess.run: subprocess.CalledProcessError, subprocess.TimeoutExpired
 symtable.Class.get_methods: TypeError
 symtable.Symbol.get_namespace: ValueError
 sys._getframe: ValueError
+sys.exit: SystemExit
 sys.getsizeof: TypeError
+sys.monitoring.set_events: ValueError
+sys.monitoring.set_local_events: ValueError
+sys.monitoring.use_tool_id: ValueError
 sys.setrecursionlimit: RecursionError
 sysconfig.get_path: KeyError
 sysconfig.get_paths: KeyError
 tarfile.TarFile.extractfile: KeyError
 tarfile.TarFile.getmember: KeyError
-tarfile.open: tarfile.CompressionError, tarfile.ReadError
+tarfile.TarInfo.frombuf: tarfile.HeaderError
+tarfile.open: FileExistsError, tarfile.CompressionError, tarfile.ReadError
 tempfile.NamedTemporaryFile: PermissionError
 test.support.busy_retry: AssertionError
 test.support.check_syntax_error: SyntaxError
 test.support.get_attribute: AttributeError, unittest.SkipTest
 test.support.import_helper.import_fresh_module: ImportError
 test.support.import_helper.import_module: unittest.SkipTest
+test.support.run_in_subinterp: unittest.SkipTest
 test.support.skip_if_broken_multiprocessing_synchronize: OSError
 test.support.socket_helper.bind_unix_socket: PermissionError, unittest.SkipTest
+test.support.threading_helper.join_thread: AssertionError
 test.support.wait_process: AssertionError
 test.support.warnings_helper.check_no_resource_warning: ResourceWarning
 test.support.warnings_helper.check_syntax_warning: SyntaxError, SyntaxWarning
@@ -929,12 +1020,19 @@ time.localtime: OSError, OverflowError
 time.strftime: ValueError
 time.strptime: ValueError
 time.struct_time: TypeError
+tkinter.BooleanVar.get: ValueError
 tkinter.Misc.after_cancel: ValueError
+tkinter.Misc.getboolean: ValueError
+tkinter.Misc.getdouble: ValueError
+tkinter.Misc.getint: ValueError
+tkinter.getboolean: ValueError
 tokenize.detect_encoding: SyntaxError
 tomllib.load: ValueError, tomllib.TOMLDecodeError
 tomllib.loads: tomllib.TOMLDecodeError
 trace.CoverageResults.write_results: FileNotFoundError
+types.MappingProxyType: KeyError
 typing.TypeVar: TypeError
+typing.get_protocol_members: TypeError
 typing.get_type_hints: NameError
 typing.overload: NotImplementedError
 typing.runtime_checkable: TypeError
@@ -955,9 +1053,9 @@ urllib.parse.parse_qsl: ValueError
 urllib.parse.urlencode: TypeError
 urllib.parse.urlsplit: ValueError
 urllib.request.DataHandler.data_open: ValueError
-urllib.request.HTTPBasicAuthHandler: ValueError
-urllib.request.HTTPDigestAuthHandler: ValueError
+urllib.request.UnknownHandler.unknown_open: urllib.URLError
 urllib.request.url2pathname: urllib.URLError
+urllib.request.urlopen: urllib.URLError
 urllib.request.urlretrieve: urllib.ContentTooShortError
 uuid.UUID: TypeError
 vars: TypeError
@@ -980,13 +1078,20 @@ winsound.Beep: RuntimeError
 winsound.MessageBeep: RuntimeError
 winsound.PlaySound: RuntimeError
 wsgiref.validate.validator: AssertionError
+xml.dom.Document.renameNode: xml.NotSupportedErr, xml.WrongDocumentErr
 xml.dom.Element.removeAttributeNode: xml.NotFoundErr
 xml.dom.Element.setAttributeNode: xml.InuseAttributeErr
 xml.dom.Element.setAttributeNodeNS: xml.InuseAttributeErr
+xml.dom.Element.setIdAttribute: xml.NotFoundErr
+xml.dom.NamedNodeMap.removeNamedItem: xml.NotFoundErr
+xml.dom.NamedNodeMap.removeNamedItemNS: xml.NotFoundErr
 xml.dom.Node.insertBefore: xml.NotFoundErr
 xml.dom.Node.removeChild: xml.NotFoundErr
 xml.dom.Node.replaceChild: xml.NotFoundErr
 xml.dom.getDOMImplementation: ImportError
+xml.etree.ElementTree.Element.append: TypeError
+xml.etree.ElementTree.Element.extend: TypeError
+xml.etree.ElementTree.Element.insert: TypeError
 xml.parsers.expat.ParserCreate: ValueError
 xml.parsers.expat.xmlparser.SetAllocTrackerActivationThreshold: xml.ExpatError
 xml.parsers.expat.xmlparser.SetAllocTrackerMaximumAmplification: xml.ExpatError
@@ -1007,6 +1112,12 @@ zipfile.ZipFile: FileExistsError, NotImplementedError, RuntimeError
 zipfile.ZipFile.getinfo: KeyError
 zipfile.ZipFile.read: NotImplementedError
 zipimport.zipimporter: zipimport.ZipImportError
+zipimport.zipimporter.get_code: zipimport.ZipImportError
+zipimport.zipimporter.get_data: OSError
+zipimport.zipimporter.get_filename: zipimport.ZipImportError
+zipimport.zipimporter.get_source: zipimport.ZipImportError
+zipimport.zipimporter.is_package: zipimport.ZipImportError
+zlib.compress: zlib.error
 zlib.decompress: zlib.error
 zoneinfo.ZoneInfo: ValueError, zoneinfo.ZoneInfoNotFoundError
 zoneinfo.ZoneInfo.from_file: ValueError

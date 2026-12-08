@@ -14,6 +14,9 @@ use crate::ir::{Bind, Expr, FnKind, Handler, Import, Module, Node, Raised};
 use crate::know::{Kind, kind_of, kind_of_own, kind_of_read};
 use crate::world::World;
 
+/// exception classes with their kinds
+type Raises = Vec<(String, Kind)>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FnRef {
     pub module: u32,
@@ -63,11 +66,27 @@ pub const ELSEWHERE: u32 = u32::MAX;
 
 #[derive(Clone, Debug)]
 pub enum Linked {
-    Raise { class: String, kind: Kind, origin: u32 },
-    Call { targets: Vec<FnRef>, raises: Vec<(String, Kind)>, origin: u32 },
+    Raise {
+        class: String,
+        kind: Kind,
+        origin: u32,
+    },
+    Call {
+        targets: Vec<FnRef>,
+        raises: Vec<(String, Kind)>,
+        origin: u32,
+    },
     Again,
-    Try { body: Vec<Linked>, handlers: Vec<Catch>, orelse: Vec<Linked>, finally: Vec<Linked> },
-    Suppress { classes: Option<Vec<String>>, body: Vec<Linked> },
+    Try {
+        body: Vec<Linked>,
+        handlers: Vec<Catch>,
+        orelse: Vec<Linked>,
+        finally: Vec<Linked>,
+    },
+    Suppress {
+        classes: Option<Vec<String>>,
+        body: Vec<Linked>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -79,17 +98,90 @@ pub struct Catch {
 
 /// method names the builtin types have, so too common to guess a class from
 const COMMON: &[&str] = &[
-    "add", "append", "capitalize", "casefold", "center", "clear", "close", "copy", "count", "decode", "difference",
-    "discard", "encode", "endswith", "expandtabs", "extend", "find", "flush", "format", "fromkeys", "get", "index",
-    "insert", "intersection", "isalnum", "isalpha", "isdigit", "isspace", "items", "join", "keys", "ljust", "lower",
-    "lstrip", "open", "partition", "pop", "popitem", "read", "readline", "readlines", "remove", "removeprefix",
-    "removesuffix", "replace", "reverse", "rfind", "rindex", "rjust", "rpartition", "rsplit", "rstrip", "seek",
-    "setdefault", "sort", "split", "splitlines", "startswith", "strip", "swapcase", "tell", "title", "translate",
-    "union", "update", "upper", "values", "write", "writelines", "zfill",
+    "add",
+    "append",
+    "capitalize",
+    "casefold",
+    "center",
+    "clear",
+    "close",
+    "copy",
+    "count",
+    "decode",
+    "difference",
+    "discard",
+    "encode",
+    "endswith",
+    "expandtabs",
+    "extend",
+    "find",
+    "flush",
+    "format",
+    "fromkeys",
+    "get",
+    "index",
+    "insert",
+    "intersection",
+    "isalnum",
+    "isalpha",
+    "isdigit",
+    "isspace",
+    "items",
+    "join",
+    "keys",
+    "ljust",
+    "lower",
+    "lstrip",
+    "open",
+    "partition",
+    "pop",
+    "popitem",
+    "read",
+    "readline",
+    "readlines",
+    "remove",
+    "removeprefix",
+    "removesuffix",
+    "replace",
+    "reverse",
+    "rfind",
+    "rindex",
+    "rjust",
+    "rpartition",
+    "rsplit",
+    "rstrip",
+    "seek",
+    "setdefault",
+    "sort",
+    "split",
+    "splitlines",
+    "startswith",
+    "strip",
+    "swapcase",
+    "tell",
+    "title",
+    "translate",
+    "union",
+    "update",
+    "upper",
+    "values",
+    "write",
+    "writelines",
+    "zfill",
 ];
 
 /// base classes that say nothing about what a method raises
-const PLAIN: &[&str] = &["object", "ABC", "Protocol", "Generic", "NamedTuple", "TypedDict", "Enum", "IntEnum", "StrEnum"];
+const PLAIN: &[&str] = &[
+    "object",
+    "ABC",
+    "Protocol",
+    "Generic",
+    "NamedTuple",
+    "TypedDict",
+    "Enum",
+    "IntEnum",
+    "StrEnum",
+];
 
 /// the most first-party methods a bare method name may stand for
 const MAX_DUCKS: usize = 8;
@@ -143,12 +235,22 @@ impl<'w> Linker<'w> {
             let own = linker.world.modules[module as usize].clone();
 
             for (index, function) in own.funcs.iter().enumerate() {
-                let function_ref = FnRef { module, index: index as u32 };
+                let function_ref = FnRef {
+                    module,
+                    index: index as u32,
+                };
                 queue.push_back(function_ref);
 
                 if function.class.is_some() {
-                    let by_name = if function.kind == FnKind::Property { &mut linker.properties } else { &mut linker.methods };
-                    by_name.entry(function.name.clone()).or_default().push(function_ref);
+                    let by_name = if function.kind == FnKind::Property {
+                        &mut linker.properties
+                    } else {
+                        &mut linker.methods
+                    };
+                    by_name
+                        .entry(function.name.clone())
+                        .or_default()
+                        .push(function_ref);
                 }
             }
         }
@@ -158,8 +260,17 @@ impl<'w> Linker<'w> {
 
             for (index, class) in own.classes.iter().enumerate() {
                 for base in &class.bases {
-                    if let Val::Class(base) = linker.eval(FnRef { module, index: class.scope }, base) {
-                        linker.subclasses.entry(base).or_default().push(ClassRef { module, index: index as u32 });
+                    if let Val::Class(base) = linker.eval(
+                        FnRef {
+                            module,
+                            index: class.scope,
+                        },
+                        base,
+                    ) {
+                        linker.subclasses.entry(base).or_default().push(ClassRef {
+                            module,
+                            index: index as u32,
+                        });
                     }
                 }
             }
@@ -187,8 +298,15 @@ impl<'w> Linker<'w> {
                 for declared in &definition.declared {
                     let class = linker.class_name(function, &Expr::Name(declared.clone()));
 
-                    if let Some((class, kind)) = class.and_then(|class| Some((kind_of(&class)?, class))).map(|(kind, class)| (class, kind)) {
-                        body.push(Linked::Raise { class, kind, origin: ELSEWHERE });
+                    if let Some((class, kind)) = class
+                        .and_then(|class| Some((kind_of(&class)?, class)))
+                        .map(|(kind, class)| (class, kind))
+                    {
+                        body.push(Linked::Raise {
+                            class,
+                            kind,
+                            origin: ELSEWHERE,
+                        });
                     }
                 }
             }
@@ -223,7 +341,13 @@ impl<'w> Linker<'w> {
             let function = &module.funcs[current as usize];
 
             if let Some(binds) = function.locals.get(name) {
-                let key = (FnRef { module: scope.module, index: current }, name.to_string());
+                let key = (
+                    FnRef {
+                        module: scope.module,
+                        index: current,
+                    },
+                    name.to_string(),
+                );
 
                 if let Some(known) = self.names.get(&key) {
                     return known.clone();
@@ -232,7 +356,10 @@ impl<'w> Linker<'w> {
                     return Val::Unknown;
                 }
 
-                let found = binds.iter().map(|bind| self.bound(key.0, bind)).find(|value| *value != Val::Unknown);
+                let found = binds
+                    .iter()
+                    .map(|bind| self.bound(key.0, bind))
+                    .find(|value| *value != Val::Unknown);
                 self.busy.remove(&key);
 
                 if let Some(found) = &found {
@@ -251,11 +378,23 @@ impl<'w> Linker<'w> {
         match bind {
             Bind::Annot(annotation) => instance(self.eval(scope, annotation)),
             Bind::Value(value) | Bind::Enter(value) => self.eval(scope, value),
-            Bind::Func(index) => Val::Func(FnRef { module: scope.module, index: *index }),
-            Bind::Class(index) => Val::Class(ClassRef { module: scope.module, index: *index }),
+            Bind::Func(index) => Val::Func(FnRef {
+                module: scope.module,
+                index: *index,
+            }),
+            Bind::Class(index) => Val::Class(ClassRef {
+                module: scope.module,
+                index: *index,
+            }),
             Bind::Import(import) => self.import(scope.module, import),
-            Bind::SelfOf(index) => Val::Instance(ClassRef { module: scope.module, index: *index }),
-            Bind::ClsOf(index) => Val::Class(ClassRef { module: scope.module, index: *index }),
+            Bind::SelfOf(index) => Val::Instance(ClassRef {
+                module: scope.module,
+                index: *index,
+            }),
+            Bind::ClsOf(index) => Val::Class(ClassRef {
+                module: scope.module,
+                index: *index,
+            }),
             Bind::Opaque => Val::Unknown,
         }
     }
@@ -291,11 +430,17 @@ impl<'w> Linker<'w> {
             Val::Func(function) => {
                 let module = self.module(function.module);
                 let callee = &module.funcs[function.index as usize];
-                let outside = FnRef { module: function.module, index: callee.parent.unwrap_or(0) };
+                let outside = FnRef {
+                    module: function.module,
+                    index: callee.parent.unwrap_or(0),
+                };
 
                 match (&callee.returns, callee.class) {
                     (Some(Expr::Name(name)), Some(class)) if name == "Self" => {
-                        Val::Instance(ClassRef { module: function.module, index: class })
+                        Val::Instance(ClassRef {
+                            module: function.module,
+                            index: class,
+                        })
                     }
                     (Some(returns), _) => instance(self.eval(outside, returns)),
                     (None, _) => Val::Unknown,
@@ -321,7 +466,11 @@ impl<'w> Linker<'w> {
                     let property = module.funcs[method.index as usize].kind == FnKind::Property;
 
                     // reading a property gives what calling it would
-                    if property && matches!(base, Val::Instance(_)) { self.result(Val::Func(method)) } else { Val::Func(method) }
+                    if property && matches!(base, Val::Instance(_)) {
+                        self.result(Val::Func(method))
+                    } else {
+                        Val::Func(method)
+                    }
                 }
                 Found::Attr(scope, bind) => self.bound(scope, &bind),
                 Found::Ext(class) => Val::Ext(format!("{class}.{name}")),
@@ -395,15 +544,33 @@ impl<'w> Linker<'w> {
             let found = &module.classes[class.index as usize];
 
             if let Some(method) = found.methods.get(name) {
-                return Found::Method(FnRef { module: class.module, index: *method });
+                return Found::Method(FnRef {
+                    module: class.module,
+                    index: *method,
+                });
             }
             if let Some(binds) = found.attrs.get(name) {
-                let (scope, bind) = binds.iter().find(|(_, bind)| *bind != Bind::Opaque).unwrap_or(&binds[0]);
-                return Found::Attr(FnRef { module: class.module, index: *scope }, bind.clone());
+                let (scope, bind) = binds
+                    .iter()
+                    .find(|(_, bind)| *bind != Bind::Opaque)
+                    .unwrap_or(&binds[0]);
+                return Found::Attr(
+                    FnRef {
+                        module: class.module,
+                        index: *scope,
+                    },
+                    bind.clone(),
+                );
             }
 
             for base in &found.bases {
-                match self.eval(FnRef { module: class.module, index: found.scope }, base) {
+                match self.eval(
+                    FnRef {
+                        module: class.module,
+                        index: found.scope,
+                    },
+                    base,
+                ) {
                     Val::Class(base) => queue.push_back(base),
                     Val::Ext(base) if !PLAIN.contains(&base.rsplit('.').next().unwrap_or("")) => {
                         outside.get_or_insert(base);
@@ -419,7 +586,13 @@ impl<'w> Linker<'w> {
     /// a method and every override of it in the project's subclasses
     fn overrides(&self, class: ClassRef, method: FnRef, name: &str) -> Vec<FnRef> {
         let mut targets = vec![method];
-        let mut queue: VecDeque<ClassRef> = self.subclasses.get(&class).into_iter().flatten().copied().collect();
+        let mut queue: VecDeque<ClassRef> = self
+            .subclasses
+            .get(&class)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
         let mut seen = HashSet::new();
 
         while let Some(class) = queue.pop_front() {
@@ -427,8 +600,15 @@ impl<'w> Linker<'w> {
                 continue;
             }
 
-            if let Some(index) = self.world.modules[class.module as usize].classes[class.index as usize].methods.get(name) {
-                targets.push(FnRef { module: class.module, index: *index });
+            if let Some(index) = self.world.modules[class.module as usize].classes
+                [class.index as usize]
+                .methods
+                .get(name)
+            {
+                targets.push(FnRef {
+                    module: class.module,
+                    index: *index,
+                });
             }
             queue.extend(self.subclasses.get(&class).into_iter().flatten());
         }
@@ -444,14 +624,25 @@ impl<'w> Linker<'w> {
 
         let module = self.module(protocol.module);
         let class = &module.classes[protocol.index as usize];
-        let methods: Vec<&String> = class.methods.keys().filter(|name| !name.starts_with("__")).collect();
+        let methods: Vec<&String> = class
+            .methods
+            .keys()
+            .filter(|name| !name.starts_with("__"))
+            .collect();
 
         let mut implementers = Vec::new();
-        if class.bases.iter().any(|base| base.last() == Some("Protocol")) && !methods.is_empty() {
+        if class
+            .bases
+            .iter()
+            .any(|base| base.last() == Some("Protocol"))
+            && !methods.is_empty()
+        {
             for module in 0..self.world.own as u32 {
                 for index in 0..self.module(module).classes.len() as u32 {
                     let candidate = ClassRef { module, index };
-                    let fits = |linker: &mut Linker, name: &&String| matches!(linker.find(candidate, name), Found::Method(_));
+                    let fits = |linker: &mut Linker, name: &&String| {
+                        matches!(linker.find(candidate, name), Found::Method(_))
+                    };
 
                     if candidate != protocol && methods.iter().all(|name| fits(self, name)) {
                         implementers.push(candidate);
@@ -468,10 +659,23 @@ impl<'w> Linker<'w> {
     fn invokes(&mut self, function: FnRef) -> bool {
         fn calls(nodes: &[Node], parameters: &dyn Fn(&str) -> bool) -> bool {
             nodes.iter().any(|node| match node {
-                Node::Call { callee: Expr::Name(name), .. } => parameters(name),
-                Node::Try { body, handlers, orelse, finally } => {
-                    let handled = handlers.iter().any(|handler| calls(&handler.body, parameters));
-                    handled || calls(body, parameters) || calls(orelse, parameters) || calls(finally, parameters)
+                Node::Call {
+                    callee: Expr::Name(name),
+                    ..
+                } => parameters(name),
+                Node::Try {
+                    body,
+                    handlers,
+                    orelse,
+                    finally,
+                } => {
+                    let handled = handlers
+                        .iter()
+                        .any(|handler| calls(&handler.body, parameters));
+                    handled
+                        || calls(body, parameters)
+                        || calls(orelse, parameters)
+                        || calls(finally, parameters)
                 }
                 Node::Suppress { body, .. } => calls(body, parameters),
                 _ => false,
@@ -488,7 +692,11 @@ impl<'w> Linker<'w> {
         // a parameter is a local that's only ever opaque or annotated
         let parameter = |name: &str| {
             let binds = definition.locals.get(name);
-            binds.is_some_and(|binds| binds.iter().all(|bind| matches!(bind, Bind::Opaque | Bind::Annot(_))))
+            binds.is_some_and(|binds| {
+                binds
+                    .iter()
+                    .all(|bind| matches!(bind, Bind::Opaque | Bind::Annot(_)))
+            })
         };
 
         let invokes = calls(&definition.body, &parameter);
@@ -506,12 +714,18 @@ impl<'w> Linker<'w> {
 
             // unplaceable, but a capitalised name in a raise or an except is a class all the same
             _ => {
-                let name = expression.last().filter(|name| name.starts_with(char::is_uppercase))?;
+                let name = expression
+                    .last()
+                    .filter(|name| name.starts_with(char::is_uppercase))?;
                 let module = self.module(scope.module);
 
                 // in installed code it's most likely the package's own
                 let root = module.name.split('.').next().unwrap_or("");
-                Some(if module.external { format!("{root}.{name}") } else { name.into() })
+                Some(if module.external {
+                    format!("{root}.{name}")
+                } else {
+                    name.into()
+                })
             }
         }
     }
@@ -519,13 +733,23 @@ impl<'w> Linker<'w> {
     fn register(&mut self, class: ClassRef) -> String {
         let module = self.module(class.module);
         let found = &module.classes[class.index as usize];
-        let name = self.world.know.class(&format!("{}.{}", module.name, found.name));
+        let name = self
+            .world
+            .know
+            .class(&format!("{}.{}", module.name, found.name));
 
         if !self.bases.contains_key(&name) {
             self.bases.insert(name.clone(), Vec::new());
 
-            let scope = FnRef { module: class.module, index: found.scope };
-            let bases = found.bases.iter().filter_map(|base| self.class_name(scope, base)).collect();
+            let scope = FnRef {
+                module: class.module,
+                index: found.scope,
+            };
+            let bases = found
+                .bases
+                .iter()
+                .filter_map(|base| self.class_name(scope, base))
+                .collect();
             self.bases.insert(name.clone(), bases);
         }
 
@@ -540,14 +764,20 @@ impl<'w> Linker<'w> {
         let mut seen = HashSet::new();
 
         while let Some(class) = queue.pop_front() {
-            if class == ancestor || (!ancestor.contains('.') && class.rsplit('.').next() == Some(ancestor)) {
+            if class == ancestor
+                || (!ancestor.contains('.') && class.rsplit('.').next() == Some(ancestor))
+            {
                 return true;
             }
             if !seen.insert(class) {
                 continue;
             }
 
-            let bases = self.bases.get(class).map(Vec::as_slice).or_else(|| self.world.know.bases(class));
+            let bases = self
+                .bases
+                .get(class)
+                .map(Vec::as_slice)
+                .or_else(|| self.world.know.bases(class));
             queue.extend(bases.into_iter().flatten().map(String::as_str));
         }
 
@@ -599,12 +829,23 @@ impl<'w> Linker<'w> {
 
     // nodes
 
-    fn origin(&mut self, function: FnRef, at: TextRange, statement: TextRange, what: String) -> u32 {
+    fn origin(
+        &mut self,
+        function: FnRef,
+        at: TextRange,
+        statement: TextRange,
+        what: String,
+    ) -> u32 {
         if !self.own(function) {
             return ELSEWHERE;
         }
 
-        self.origins.push(Origin { function, at, statement, what });
+        self.origins.push(Origin {
+            function,
+            at,
+            statement,
+            what,
+        });
         self.origins.len() as u32 - 1
     }
 
@@ -613,12 +854,22 @@ impl<'w> Linker<'w> {
 
         for node in nodes {
             match node {
-                Node::Call { callee, args, at, statement, implicit, callbacks } => {
+                Node::Call {
+                    callee,
+                    args,
+                    at,
+                    statement,
+                    implicit,
+                    callbacks,
+                } => {
                     let (mut targets, raises) = self.call(scope, callee, args, *implicit);
 
                     if self.own(scope) && !implicit {
                         self.resolved.1 += 1;
-                        self.resolved.0 += usize::from(!matches!(self.eval(scope, callee), Val::Unknown) || !targets.is_empty());
+                        self.resolved.0 += usize::from(
+                            !matches!(self.eval(scope, callee), Val::Unknown)
+                                || !targets.is_empty(),
+                        );
                     }
 
                     // a function handed to a call runs inside it only if the callee calls what it's
@@ -640,42 +891,78 @@ impl<'w> Linker<'w> {
 
                     if !targets.is_empty() || !raises.is_empty() {
                         let what = match (implicit, callee) {
-                            (true, Expr::Attr(base, method)) if method == "__getitem__" => format!("{}[…]", base.render()),
+                            (true, Expr::Attr(base, method)) if method == "__getitem__" => {
+                                format!("{}[…]", base.render())
+                            }
                             (true, Expr::Attr(base, _)) => format!("with {}", base.render()),
                             _ => format!("{}()", callee.render()),
                         };
 
                         let origin = self.origin(scope, *at, *statement, what);
-                        linked.push(Linked::Call { targets, raises, origin });
+                        linked.push(Linked::Call {
+                            targets,
+                            raises,
+                            origin,
+                        });
                     }
                 }
 
-                Node::Access { expr, at, statement } => {
+                Node::Access {
+                    expr,
+                    at,
+                    statement,
+                } => {
                     let targets = self.access(scope, expr);
 
                     if !targets.is_empty() {
                         let origin = self.origin(scope, *at, *statement, expr.render());
-                        linked.push(Linked::Call { targets, raises: Vec::new(), origin });
+                        linked.push(Linked::Call {
+                            targets,
+                            raises: Vec::new(),
+                            origin,
+                        });
                     }
                 }
 
-                Node::Raise { what: Raised::Again, .. } => linked.push(Linked::Again),
+                Node::Raise {
+                    what: Raised::Again,
+                    ..
+                } => linked.push(Linked::Again),
 
-                Node::Raise { what: Raised::Class(class), at, statement } => {
+                Node::Raise {
+                    what: Raised::Class(class),
+                    at,
+                    statement,
+                } => {
                     let Some(class) = self.class_name(scope, class) else {
                         continue;
                     };
-                    let kind = if self.own(scope) { kind_of_own(&class) } else { kind_of_read(&class) };
+                    let kind = if self.own(scope) {
+                        kind_of_own(&class)
+                    } else {
+                        kind_of_read(&class)
+                    };
 
                     if let Some(kind) = kind {
                         let origin = self.origin(scope, *at, *statement, "raise".into());
-                        linked.push(Linked::Raise { class, kind, origin });
+                        linked.push(Linked::Raise {
+                            class,
+                            kind,
+                            origin,
+                        });
                     }
                 }
 
-                Node::Try { body, handlers, orelse, finally } => {
+                Node::Try {
+                    body,
+                    handlers,
+                    orelse,
+                    finally,
+                } => {
                     let handlers = handlers.iter().map(|Handler { classes, body }| Catch {
-                        classes: classes.as_ref().and_then(|classes| self.catches(scope, classes)),
+                        classes: classes
+                            .as_ref()
+                            .and_then(|classes| self.catches(scope, classes)),
                         body: self.nodes(scope, body),
                     });
                     let handlers = handlers.collect();
@@ -699,7 +986,13 @@ impl<'w> Linker<'w> {
     }
 
     /// the functions a call runs, and what it raises if it leaves the code we can read
-    fn call(&mut self, scope: FnRef, callee: &Expr, args: &crate::ir::Args, implicit: bool) -> (Vec<FnRef>, Vec<(String, Kind)>) {
+    fn call(
+        &mut self,
+        scope: FnRef,
+        callee: &Expr,
+        args: &crate::ir::Args,
+        implicit: bool,
+    ) -> (Vec<FnRef>, Vec<(String, Kind)>) {
         let mut targets = Vec::new();
         let mut raises = Vec::new();
 
@@ -707,7 +1000,13 @@ impl<'w> Linker<'w> {
         let known = |linker: &Linker, name: &str| -> Option<Vec<(String, Kind)>> {
             let mut raises: Vec<(String, Kind)> = Vec::new();
 
-            for raise in linker.world.know.raises(name)?.iter().filter(|raise| raise.applies(args)) {
+            for raise in linker
+                .world
+                .know
+                .raises(name)?
+                .iter()
+                .filter(|raise| raise.applies(args))
+            {
                 // an entry may say a generic class is the world's fault, as int()'s ValueError is
                 // when the project parses its input. inside installed code that's not ours to say
                 let kind = match kind_of(&raise.class) {
@@ -729,8 +1028,15 @@ impl<'w> Linker<'w> {
 
         match self.eval(scope, callee) {
             // installed code we know better than its source
-            Val::Func(function) if self.known_as(function).is_some_and(|name| known(self, &name).is_some()) => {
-                raises = self.known_as(function).and_then(|name| known(self, &name)).unwrap_or_default();
+            Val::Func(function)
+                if self
+                    .known_as(function)
+                    .is_some_and(|name| known(self, &name).is_some()) =>
+            {
+                raises = self
+                    .known_as(function)
+                    .and_then(|name| known(self, &name))
+                    .unwrap_or_default();
             }
 
             Val::Func(function) => match callee {
@@ -755,7 +1061,9 @@ impl<'w> Linker<'w> {
                 for method in ["__new__", "__init__", "__post_init__"] {
                     match self.find(class, method) {
                         Found::Method(function) => targets.push(function),
-                        Found::Ext(base) if method == "__init__" => raises = known(self, &base).unwrap_or_default(),
+                        Found::Ext(base) if method == "__init__" => {
+                            raises = known(self, &base).unwrap_or_default()
+                        }
                         _ => {}
                     }
                 }
@@ -771,10 +1079,12 @@ impl<'w> Linker<'w> {
                 Some(known) => raises = known,
                 None if !implicit => {
                     // nothing known of the full name, but the method's name may be telling
-                    if let Some(method) = callee.last().and_then(|method| self.world.know.duck(method))
+                    if let Some(method) = callee
+                        .last()
+                        .and_then(|method| self.world.know.duck(method))
                         && name.contains('.')
                     {
-                        raises = known(self, &method.to_string()).unwrap_or_default();
+                        raises = known(self, method).unwrap_or_default();
                     }
                 }
                 None => {}
@@ -804,9 +1114,14 @@ impl<'w> Linker<'w> {
 
         let qualname = &module.funcs[function.index as usize].qualname;
         let root = module.name.split('.').next().unwrap_or(&module.name);
-        let names = [format!("{}.{qualname}", module.name), format!("{root}.{qualname}")];
+        let names = [
+            format!("{}.{qualname}", module.name),
+            format!("{root}.{qualname}"),
+        ];
 
-        names.into_iter().find(|name| self.world.know.raises(name).is_some())
+        names
+            .into_iter()
+            .find(|name| self.world.know.raises(name).is_some())
     }
 
     /// guess a method from its name alone, when the object it's called on is anyone's guess
@@ -818,13 +1133,16 @@ impl<'w> Linker<'w> {
         &mut self,
         scope: FnRef,
         method: &str,
-        known: &dyn Fn(&Linker, &str) -> Option<Vec<(String, Kind)>>,
-    ) -> (Vec<FnRef>, Vec<(String, Kind)>) {
+        known: &dyn Fn(&Linker, &str) -> Option<Raises>,
+    ) -> (Vec<FnRef>, Raises) {
         if let Some(name) = self.world.know.duck(method).map(String::from) {
             return (Vec::new(), known(self, &name).unwrap_or_default());
         }
 
-        let candidates = self.methods.get(method).filter(|_| self.own(scope) && !COMMON.contains(&method));
+        let candidates = self
+            .methods
+            .get(method)
+            .filter(|_| self.own(scope) && !COMMON.contains(&method));
         match candidates {
             Some(candidates) if candidates.len() <= MAX_DUCKS => (candidates.clone(), Vec::new()),
             _ => (Vec::new(), Vec::new()),
@@ -838,14 +1156,21 @@ impl<'w> Linker<'w> {
         };
         match self.eval(scope, base) {
             Val::Instance(class) => match self.find(class, name) {
-                Found::Method(method) if self.module(method.module).funcs[method.index as usize].kind == FnKind::Property => {
+                Found::Method(method)
+                    if self.module(method.module).funcs[method.index as usize].kind
+                        == FnKind::Property =>
+                {
                     self.overrides(class, method, name)
                 }
                 _ => Vec::new(),
             },
 
             Val::Unknown if self.own(scope) => match self.properties.get(name) {
-                Some(candidates) if candidates.len() <= MAX_DUCKS && !COMMON.contains(&name.as_str()) => candidates.clone(),
+                Some(candidates)
+                    if candidates.len() <= MAX_DUCKS && !COMMON.contains(&name.as_str()) =>
+                {
+                    candidates.clone()
+                }
                 _ => Vec::new(),
             },
 
@@ -865,10 +1190,19 @@ fn instance(class: Val) -> Val {
 fn collect_targets(nodes: &[Linked], targets: &mut Vec<FnRef>) {
     for node in nodes {
         match node {
-            Linked::Call { targets: called, .. } => targets.extend(called),
-            Linked::Try { body, handlers, orelse, finally } => {
+            Linked::Call {
+                targets: called, ..
+            } => targets.extend(called),
+            Linked::Try {
+                body,
+                handlers,
+                orelse,
+                finally,
+            } => {
                 collect_targets(body, targets);
-                handlers.iter().for_each(|handler| collect_targets(&handler.body, targets));
+                handlers
+                    .iter()
+                    .for_each(|handler| collect_targets(&handler.body, targets));
                 collect_targets(orelse, targets);
                 collect_targets(finally, targets);
             }

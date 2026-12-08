@@ -81,7 +81,10 @@ enum RootsArg {
 fn open(project: &Project) -> Result<(World, Analysis, impl Fn(&Path) -> bool), String> {
     let mut paths = Vec::new();
     for path in &project.paths {
-        paths.push(path.canonicalize().map_err(|error| format!("{}: {error}", path.display()))?);
+        paths.push(
+            path.canonicalize()
+                .map_err(|error| format!("{}: {error}", path.display()))?,
+        );
     }
 
     let root = find_root(&paths[0]);
@@ -107,21 +110,42 @@ fn open(project: &Project) -> Result<(World, Analysis, impl Fn(&Path) -> bool), 
     let mut world = World::open(&root, config, &HashMap::new(), Cache::new())?;
     let analysis = analyse(&mut world);
 
-    Ok((world, analysis, move |path: &Path| paths.iter().any(|wanted| path.starts_with(wanted))))
+    Ok((world, analysis, move |path: &Path| {
+        paths.iter().any(|wanted| path.starts_with(wanted))
+    }))
 }
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
     match cli.command {
-        Command::Check { project, json, stats } => {
+        Command::Check {
+            project,
+            json,
+            stats,
+        } => {
             let (world, mut analysis, wanted) = open(&project)?;
 
-            analysis.findings.retain(|finding| wanted(&world.modules[finding.origin.function.module as usize].path));
-            analysis.complaints.retain(|complaint| wanted(&world.modules[complaint.module as usize].path));
+            analysis.findings.retain(|finding| {
+                wanted(&world.modules[finding.origin.function.module as usize].path)
+            });
+            analysis
+                .complaints
+                .retain(|complaint| wanted(&world.modules[complaint.module as usize].path));
 
-            print!("{}", if json { report::json(&world, &analysis) } else { report::text(&world, &analysis, stats) });
+            print!(
+                "{}",
+                if json {
+                    report::json(&world, &analysis)
+                } else {
+                    report::text(&world, &analysis, stats)
+                }
+            );
 
             let clean = analysis.findings.is_empty() && analysis.complaints.is_empty();
-            Ok(if clean { ExitCode::SUCCESS } else { ExitCode::from(1) })
+            Ok(if clean {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            })
         }
 
         Command::Raises { project } => {

@@ -11,14 +11,22 @@ from pkgutil import walk_packages
 from re import Match, Pattern
 from re import compile as re_compile
 from sys import stderr, stdlib_module_names, version_info
-from typing import NamedTuple
+from typing import NamedTuple, cast
 from warnings import simplefilter
 
 __version__ = "2026.12.8"
 __all__ = ["Classes", "introspect", "main", "mine", "render"]
 
 # modules that do something when imported, or that nobody imports
-UNIMPORTABLE: tuple[str, ...] = ("antigravity", "this", "idlelib", "test", "tkinter", "turtle", "turtledemo")
+UNIMPORTABLE: tuple[str, ...] = (
+    "antigravity",
+    "this",
+    "idlelib",
+    "test",
+    "tkinter",
+    "turtle",
+    "turtledemo",
+)
 
 # directives that describe something callable, and the others that open a block of their own
 CALLABLES: tuple[str, ...] = (
@@ -53,9 +61,9 @@ EXCEPTION: Pattern[str] = re_compile(r":exc:`([^`]+)`")
 SENTENCE: Pattern[str] = re_compile(r"(?<=[.!?:;])\s+")
 
 # a sentence has to say something is raised, and not say that it isn't any more
-RAISES: Pattern[str] = re_compile(r"rais|thrown|propagat|results? in|fails? with")
+RAISES: Pattern[str] = re_compile(r"(?i)rais|thrown|propagat|results? in|fails? with")
 DOESNT: Pattern[str] = re_compile(
-    r"no longer|instead of|rather than|not rais|never rais|without raising|doesn't raise"
+    r"(?i)no longer|instead of|rather than|not rais|never rais|without raising|doesn't raise"
     + r"|suppress|caught|catch|ignor|silently|used to|previously|subclass|alias|unless|handl"
 )
 
@@ -119,13 +127,18 @@ def introspect() -> Classes:
             continue
 
         if not name.startswith("_"):
-            names.extend(found.name for found in walk_packages(paths, f"{name}.", onerror=lambda _: None))
+            names.extend(
+                found.name for found in walk_packages(paths, f"{name}.", onerror=lambda _: None)
+            )
 
     bases: dict[str, tuple[str, ...]] = {}
     seen: dict[str, str] = {}
 
     for name in names:
-        if any(part in UNIMPORTABLE or part.startswith("_") and part != "__future__" for part in name.split(".")[1:]):
+        if any(
+            part in UNIMPORTABLE or part.startswith("_") and part != "__future__"
+            for part in name.split(".")[1:]
+        ):
             continue
 
         try:
@@ -133,15 +146,20 @@ def introspect() -> Classes:
         except BaseException:  # noqa: BLE001, some modules exit or raise anything on import
             continue
 
-        for attribute, value in sorted(vars(module).items()):
+        for attribute in sorted(vars(module)):
+            value = cast(object, getattr(module, attribute))
             if not (isinstance(value, type) and issubclass(value, BaseException)):
                 continue
 
             own = _named(value.__module__, value.__name__)
-            bases[own] = tuple(_named(base.__module__, base.__name__) for base in value.__bases__ if base is not object)
+            bases[own] = tuple(
+                _named(base.__module__, base.__name__)
+                for base in value.__bases__
+                if base is not object
+            )
 
             if not (name.startswith("_") or attribute.startswith("_")):
-                seen.setdefault(_named(name, attribute), own)
+                _ = seen.setdefault(_named(name, attribute), own)
 
     aliases = {name: own for name, own in seen.items() if name != own and name not in bases}
     return Classes(bases, aliases)
@@ -168,7 +186,9 @@ def _resolve(written: str, module: str, classes: Classes) -> str | None:
     written = written.strip().lstrip("!~.")
 
     here = _named(module, written.split(".")[-1]) if module else written
-    dotted = _named(written.rsplit(".", 1)[0], written.split(".")[-1]) if "." in written else written
+    dotted = (
+        _named(written.rsplit(".", 1)[0], written.split(".")[-1]) if "." in written else written
+    )
     candidates = [dotted, here] if "." in written else [written, here]
 
     for candidate in candidates:
@@ -204,7 +224,9 @@ def _raised(text: str, module: str, classes: Classes) -> set[str]:
             if not RAISES.search(sentence) or DOESNT.search(sentence):
                 continue
 
-            found = (_resolve(match.group(1), module, classes) for match in EXCEPTION.finditer(sentence))
+            found = (
+                _resolve(match.group(1), module, classes) for match in EXCEPTION.finditer(sentence)
+            )
             raised.update(name for name in found if name is not None)
 
     return raised
@@ -247,6 +269,37 @@ def _signatures(first: str, continued: list[str], module: str, parents: list[str
     return names
 
 
+def _close(
+    open_blocks: list[tuple[int, list[str], list[str]]],
+    depth: int,
+    module: str,
+    classes: Classes,
+    mined: dict[str, set[str]],
+) -> None:
+    """
+    finish every open block that's indented as deep as a line, or deeper
+
+    arguments:
+        `open_blocks: list[tuple[int, list[str], list[str]]]`
+            (indentation, names, lines of description) for each callable we're inside of
+        `depth: int`
+            the indentation of the line that ends them
+        `module: str`
+            the module the docs were describing
+        `classes: Classes`
+            the classes that exist
+        `mined: dict[str, set[str]]`
+            where what the blocks raise is added
+    """
+
+    while open_blocks and open_blocks[-1][0] >= depth:
+        _, names, description = open_blocks.pop()
+        raised = _raised("\n".join(description), module, classes)
+
+        for name in names if raised else ():
+            mined.setdefault(name, set()).update(raised)
+
+
 def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
     """
     read what every documented callable is said to raise
@@ -262,7 +315,10 @@ def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
     """
 
     mined: dict[str, set[str]] = {}
-    pages = [*documentation.joinpath("library").glob("*.rst"), *documentation.joinpath("builtins").glob("*.rst")]
+    pages = [
+        *documentation.joinpath("library").glob("*.rst"),
+        *documentation.joinpath("builtins").glob("*.rst"),
+    ]
 
     for page in sorted(pages):
         lines = page.read_text(encoding="utf-8").splitlines()
@@ -271,14 +327,6 @@ def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
         # (indentation, names, lines of description) for each callable we're inside of
         open_blocks: list[tuple[int, list[str], list[str]]] = []
         skipping: int | None = None
-
-        def close(depth: int) -> None:
-            while open_blocks and open_blocks[-1][0] >= depth:
-                _, names, description = open_blocks.pop()
-                raised = _raised("\n".join(description), module, classes)
-
-                for name in names if raised else ():
-                    mined.setdefault(name, set()).update(raised)
 
         index = 0
         while index < len(lines):
@@ -291,7 +339,7 @@ def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
             if line.strip() and skipping is not None and depth <= skipping:
                 skipping = None
             if line.strip():
-                close(depth)
+                _close(open_blocks, depth, module, classes, mined)
 
             if directive is None:
                 if skipping is None and open_blocks and depth > open_blocks[-1][0]:
@@ -306,16 +354,22 @@ def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
                 module = "" if rest.strip() in ("None", "builtins") else rest.strip()
             elif kind in CALLABLES and skipping is None:
                 continued: list[str] = []
-                while index < len(lines) and lines[index].strip() and not lines[index].lstrip().startswith(":"):
+                while (
+                    index < len(lines)
+                    and lines[index].strip()
+                    and not lines[index].lstrip().startswith(":")
+                ):
                     continued.append(lines[index])
                     index += 1
 
-                parents = [names[0].removeprefix(f"{module}.") for _, names, _ in open_blocks if names]
+                parents = [
+                    names[0].removeprefix(f"{module}.") for _, names, _ in open_blocks if names
+                ]
                 open_blocks.append((depth, _signatures(rest, continued, module, parents), []))
             elif kind in BLOCKS and skipping is None:
                 skipping = depth
 
-        close(0)
+        _close(open_blocks, 0, module, classes, mined)
 
     return mined
 
@@ -345,7 +399,11 @@ def render(version: str, classes: Classes, mined: dict[str, set[str]]) -> str:
         "",
     ]
 
-    lines.extend(f"class {name}({', '.join(bases)})" for name, bases in sorted(classes.bases.items()) if bases)
+    lines.extend(
+        f"class {name}({', '.join(bases)})"
+        for name, bases in sorted(classes.bases.items())
+        if bases
+    )
     lines.append("")
     lines.extend(f"alias {name} {own}" for name, own in sorted(classes.aliases.items()))
     lines.append("")
@@ -362,30 +420,39 @@ def main() -> int:
         an exit code
     """
 
-    parser = ArgumentParser(prog="standardstubber", description=(__doc__ or "").strip().splitlines()[0])
-    parser.add_argument("source", type=Path, help="an unpacked cpython source tree, of the python running this")
-    parser.add_argument("-o", "--output", type=Path, help="the .pyras file to write, instead of printing it")
+    parser = ArgumentParser(
+        prog="standardstubber", description=(__doc__ or "").strip().splitlines()[0]
+    )
+    _ = parser.add_argument(
+        "source", type=Path, help="an unpacked cpython source tree, of the python running this"
+    )
+    _ = parser.add_argument(
+        "-o", "--output", type=Path, help="the .pyras file to write, instead of printing it"
+    )
     arguments = parser.parse_args()
+    source = cast(Path, arguments.source)
+    output = cast(Path | None, arguments.output)
 
-    documentation: Path = arguments.source.joinpath("Doc")
+    documentation = source.joinpath("Doc")
     if not documentation.joinpath("library").is_dir():
-        print(f"standardstubber: no Doc/library in {arguments.source}", file=stderr)
+        print(f"standardstubber: no Doc/library in {source}", file=stderr)
         return 2
 
     # the classes come from this interpreter, so the docs have to be the same python's
     version = f"{version_info.major}.{version_info.minor}"
-    header = arguments.source.joinpath("Include/patchlevel.h")
+    header = source.joinpath("Include/patchlevel.h")
     if header.is_file() and f'"{version}.' not in header.read_text(encoding="utf-8"):
-        print(f"standardstubber: {arguments.source} isn't python {version}'s source, run me with its python", file=stderr)
+        print(f"standardstubber: {source} isn't python {version}'s source", file=stderr)
+        print("standardstubber: run me with the python the source is of", file=stderr)
         return 2
 
     classes = introspect()
     text = render(version, classes, mine(documentation, classes))
 
-    if arguments.output is None:
+    if output is None:
         print(text, end="")
     else:
-        arguments.output.write_text(text, encoding="utf-8")
-        print(f"standardstubber: wrote {arguments.output}", file=stderr)
+        _ = output.write_text(text, encoding="utf-8")
+        print(f"standardstubber: wrote {output}", file=stderr)
 
     return 0

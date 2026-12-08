@@ -11,7 +11,10 @@ pub fn declared(docstring: &str) -> Vec<String> {
         let text = line.trim();
 
         // sphinx: `:raises ValueError: if ...`
-        if let Some(rest) = text.strip_prefix(":raises ").or_else(|| text.strip_prefix(":raise ")) {
+        if let Some(rest) = text
+            .strip_prefix(":raises ")
+            .or_else(|| text.strip_prefix(":raise "))
+        {
             push(&mut classes, rest.split(':').next().unwrap_or(""));
             continue;
         }
@@ -25,7 +28,10 @@ pub fn declared(docstring: &str) -> Vec<String> {
         }
 
         // meadow allows one declaration after the colon: raises: `ValueError`
-        push(&mut classes, &text[text.len() - after.len()..].trim_start_matches(':'));
+        push(
+            &mut classes,
+            text[text.len() - after.len()..].trim_start_matches(':'),
+        );
         section(&lines[index + 1..], indent(line), &mut classes);
     }
 
@@ -46,7 +52,8 @@ fn section(lines: &[&str], header: usize, classes: &mut Vec<String>) {
         }
 
         let depth = indent(line);
-        let dashes = |text: &str| !text.is_empty() && text.chars().all(|character| character == '-');
+        let dashes =
+            |text: &str| !text.is_empty() && text.chars().all(|character| character == '-');
 
         if depth == header && dashes(text) {
             numpy = true;
@@ -76,7 +83,9 @@ fn push(classes: &mut Vec<String>, declaration: &str) {
         let name = name.trim().trim_matches('`').trim();
         let last = name.rsplit('.').next().unwrap_or("");
 
-        let dotted = name.chars().all(|character| character.is_alphanumeric() || "._".contains(character));
+        let dotted = name
+            .chars()
+            .all(|character| character.is_alphanumeric() || "._".contains(character));
         if dotted && last.starts_with(char::is_uppercase) {
             classes.push(last.into());
         }
@@ -112,7 +121,10 @@ mod tests {
         ";
 
         assert_eq!(declared(docstring), ["OvenError", "ValueError"]);
-        assert_eq!(declared("x\n\nraises: `KeyError`\n    if missing"), ["KeyError"]);
+        assert_eq!(
+            declared("x\n\nraises: `KeyError`\n    if missing"),
+            ["KeyError"]
+        );
     }
 
     #[test]

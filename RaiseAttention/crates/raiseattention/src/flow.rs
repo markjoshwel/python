@@ -23,6 +23,9 @@ struct Escape {
 /// what leaves a function, by class and origin
 type Escapes = BTreeMap<(String, u32), Escape>;
 
+/// what gets out from one origin: its classes, and the ways out
+type Gathered = (BTreeMap<String, Kind>, Vec<Vec<FnRef>>);
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Escaped {
     pub class: String,
@@ -82,7 +85,7 @@ pub fn analyse(world: &mut World) -> Analysis {
     let world = &*linker.world;
 
     let mut analysis = Analysis::default();
-    let mut found: BTreeMap<u32, (BTreeMap<String, Kind>, Vec<Vec<FnRef>>)> = BTreeMap::new();
+    let mut found: BTreeMap<u32, Gathered> = BTreeMap::new();
 
     for (function, escapes) in &flow.escapes {
         if !flow.own(*function) {
@@ -92,24 +95,37 @@ pub fn analyse(world: &mut World) -> Analysis {
         let module = &world.modules[function.module as usize];
         let definition = &module.funcs[function.index as usize];
 
-        let mut leaves: Vec<Escaped> = escapes.iter().map(|((class, _), escape)| Escaped { class: class.clone(), kind: escape.kind }).collect();
+        let mut leaves: Vec<Escaped> = escapes
+            .iter()
+            .map(|((class, _), escape)| Escaped {
+                class: class.clone(),
+                kind: escape.kind,
+            })
+            .collect();
         leaves.sort_by(|a, b| a.class.cmp(&b.class));
         leaves.dedup_by(|a, b| a.class == b.class);
         analysis.leaves.insert(*function, leaves);
 
-        let public = !definition.name.starts_with('_') || CALLED_DUNDERS.contains(&definition.name.as_str());
-        let dunder = definition.name.starts_with("__") && !CALLED_DUNDERS.contains(&definition.name.as_str());
+        let public =
+            !definition.name.starts_with('_') || CALLED_DUNDERS.contains(&definition.name.as_str());
+        let dunder = definition.name.starts_with("__")
+            && !CALLED_DUNDERS.contains(&definition.name.as_str());
 
         let root = function.index == 0
             || (!linker.called.contains(function) && !dunder)
-            || (world.config.roots == Roots::Public && public && !definition.qualname.starts_with('_'));
+            || (world.config.roots == Roots::Public
+                && public
+                && !definition.qualname.starts_with('_'));
         if !root {
             continue;
         }
 
         // a root may say what it lets out: in its docstring, or in a comment on its def line
         let mut declared = definition.declared.clone();
-        if let Some(ignore) = module.ignores.get(&module.line(definition.def.start().to_u32())) {
+        if let Some(ignore) = module
+            .ignores
+            .get(&module.line(definition.def.start().to_u32()))
+        {
             declared.extend(ignore.classes.iter().cloned());
         }
 
@@ -117,8 +133,16 @@ pub fn analyse(world: &mut World) -> Analysis {
             let place = &linker.origins[*origin as usize];
             let source = &world.modules[place.function.module as usize];
 
-            let allowed = world.know.allow.iter().any(|allowed| linker.is_a(class, allowed));
-            if allowed || listed(&linker, class, &declared) || !world.level(source).hears(escape.kind) || ignored(&linker, source, place, class) {
+            let allowed = world
+                .know
+                .allow
+                .iter()
+                .any(|allowed| linker.is_a(class, allowed));
+            if allowed
+                || listed(&linker, class, &declared)
+                || !world.level(source).hears(escape.kind)
+                || ignored(&linker, source, place, class)
+            {
                 continue;
             }
 
@@ -135,17 +159,32 @@ pub fn analyse(world: &mut World) -> Analysis {
     for (origin, (classes, routes)) in found {
         // FileNotFoundError beside OSError says nothing OSError didn't
         let names: Vec<String> = classes.keys().cloned().collect();
-        let covered = |class: &str| names.iter().any(|other| other != class && linker.is_a(class, other) && !linker.is_a(other, class));
+        let covered = |class: &str| {
+            names.iter().any(|other| {
+                other != class && linker.is_a(class, other) && !linker.is_a(other, class)
+            })
+        };
 
         analysis.findings.push(Finding {
             origin: linker.origins[origin as usize].clone(),
-            classes: classes.into_iter().filter(|(class, _)| !covered(class)).map(|(class, kind)| Escaped { class, kind }).collect(),
+            classes: classes
+                .into_iter()
+                .filter(|(class, _)| !covered(class))
+                .map(|(class, kind)| Escaped { class, kind })
+                .collect(),
             routes,
         });
     }
 
-    let place = |origin: &Origin| (world.modules[origin.function.module as usize].path.clone(), origin.at.start());
-    analysis.findings.sort_by_key(|finding| place(&finding.origin));
+    let place = |origin: &Origin| {
+        (
+            world.modules[origin.function.module as usize].path.clone(),
+            origin.at.start(),
+        )
+    };
+    analysis
+        .findings
+        .sort_by_key(|finding| place(&finding.origin));
 
     for (index, module) in world.modules.iter().take(world.own).enumerate() {
         for ignore in module.ignores.values().filter(|ignore| ignore.bare) {
@@ -160,7 +199,12 @@ pub fn analyse(world: &mut World) -> Analysis {
     analysis.sites = flow.sites();
     analysis.stats = Stats {
         files: world.own,
-        functions: world.modules.iter().take(world.own).map(|module| module.funcs.len() - 1).sum(),
+        functions: world
+            .modules
+            .iter()
+            .take(world.own)
+            .map(|module| module.funcs.len() - 1)
+            .sum(),
         installed: world.modules.len() - world.own,
         calls: linker.resolved.1,
         calls_placed: linker.resolved.0,
@@ -177,9 +221,14 @@ fn listed(linker: &Linker, class: &str, names: &[String]) -> bool {
 /// whether an ignore comment on the origin's lines names the class
 fn ignored(linker: &Linker, module: &Module, origin: &Origin, class: &str) -> bool {
     let first = module.line(origin.at.start().to_u32());
-    let last = module.line(origin.statement.end().to_u32().saturating_sub(1)).max(first);
+    let last = module
+        .line(origin.statement.end().to_u32().saturating_sub(1))
+        .max(first);
 
-    module.ignores.range(first..=last).any(|(_, ignore)| listed(linker, class, &ignore.classes))
+    module
+        .ignores
+        .range(first..=last)
+        .any(|(_, ignore)| listed(linker, class, &ignore.classes))
 }
 
 struct Flow<'l, 'w> {
@@ -190,7 +239,10 @@ struct Flow<'l, 'w> {
 impl<'l, 'w> Flow<'l, 'w> {
     /// work out what leaves every function, going round until nothing changes
     fn settle(linker: &'l Linker<'w>) -> Flow<'l, 'w> {
-        let mut flow = Flow { linker, escapes: HashMap::new() };
+        let mut flow = Flow {
+            linker,
+            escapes: HashMap::new(),
+        };
 
         loop {
             let mut changed = false;
@@ -225,9 +277,19 @@ impl<'l, 'w> Flow<'l, 'w> {
     }
 
     /// add what a call lets into its caller
-    fn call(&self, caller: FnRef, targets: &[FnRef], raises: &[(String, Kind)], origin: u32, out: &mut Escapes) {
+    fn call(
+        &self,
+        caller: FnRef,
+        targets: &[FnRef],
+        raises: &[(String, Kind)],
+        origin: u32,
+        out: &mut Escapes,
+    ) {
         for (class, kind) in raises {
-            out.entry((class.clone(), origin)).or_insert(Escape { kind: *kind, via: None });
+            out.entry((class.clone(), origin)).or_insert(Escape {
+                kind: *kind,
+                via: None,
+            });
         }
 
         for target in targets {
@@ -239,20 +301,40 @@ impl<'l, 'w> Flow<'l, 'w> {
                     (false, _) => (ELSEWHERE, None),
                 };
 
-                out.entry((class.clone(), from)).or_insert(Escape { kind: escape.kind, via });
+                out.entry((class.clone(), from)).or_insert(Escape {
+                    kind: escape.kind,
+                    via,
+                });
             }
         }
     }
 
     /// add what gets out of some nodes to `out`. `caught` is what the handler we're in caught
-    fn through(&self, function: FnRef, nodes: &[Linked], caught: Option<&Escapes>, out: &mut Escapes) {
+    fn through(
+        &self,
+        function: FnRef,
+        nodes: &[Linked],
+        caught: Option<&Escapes>,
+        out: &mut Escapes,
+    ) {
         for node in nodes {
             match node {
-                Linked::Raise { class, kind, origin } => {
-                    out.entry((class.clone(), *origin)).or_insert(Escape { kind: *kind, via: None });
+                Linked::Raise {
+                    class,
+                    kind,
+                    origin,
+                } => {
+                    out.entry((class.clone(), *origin)).or_insert(Escape {
+                        kind: *kind,
+                        via: None,
+                    });
                 }
 
-                Linked::Call { targets, raises, origin } => self.call(function, targets, raises, *origin, out),
+                Linked::Call {
+                    targets,
+                    raises,
+                    origin,
+                } => self.call(function, targets, raises, *origin, out),
 
                 Linked::Again => {
                     for (key, escape) in caught.into_iter().flatten() {
@@ -260,14 +342,22 @@ impl<'l, 'w> Flow<'l, 'w> {
                     }
                 }
 
-                Linked::Try { body, handlers, orelse, finally } => {
+                Linked::Try {
+                    body,
+                    handlers,
+                    orelse,
+                    finally,
+                } => {
                     let mut raised = Escapes::new();
                     self.through(function, body, caught, &mut raised);
 
                     // the first handler that matches takes it, as python does
                     let mut taken = vec![Escapes::new(); handlers.len()];
                     for (key, escape) in raised {
-                        match handlers.iter().position(|handler| self.catches(&handler.classes, &key.0)) {
+                        match handlers
+                            .iter()
+                            .position(|handler| self.catches(&handler.classes, &key.0))
+                        {
                             Some(handler) => taken[handler].insert(key, escape),
                             None => out.insert(key, escape),
                         };
@@ -284,7 +374,11 @@ impl<'l, 'w> Flow<'l, 'w> {
                     let mut raised = Escapes::new();
                     self.through(function, body, caught, &mut raised);
 
-                    out.extend(raised.into_iter().filter(|(key, _)| !self.catches(classes, &key.0)));
+                    out.extend(
+                        raised
+                            .into_iter()
+                            .filter(|(key, _)| !self.catches(classes, &key.0)),
+                    );
                 }
             }
         }
@@ -301,7 +395,10 @@ impl<'l, 'w> Flow<'l, 'w> {
     fn route(&self, root: FnRef, key: &(String, u32)) -> Vec<FnRef> {
         let mut route = vec![root];
 
-        while let Some(next) = self.escapes[route.last().unwrap()].get(key).and_then(|escape| escape.via) {
+        while let Some(next) = self.escapes[route.last().unwrap()]
+            .get(key)
+            .and_then(|escape| escape.via)
+        {
             if route.contains(&next) {
                 break;
             }
@@ -315,7 +412,12 @@ impl<'l, 'w> Flow<'l, 'w> {
     fn sites(&self) -> Vec<Site> {
         let mut sites = Vec::new();
 
-        for (function, body) in self.linker.linked.iter().filter(|(function, _)| self.own(**function)) {
+        for (function, body) in self
+            .linker
+            .linked
+            .iter()
+            .filter(|(function, _)| self.own(**function))
+        {
             self.sites_in(*function, body, &mut sites);
         }
 
@@ -325,16 +427,40 @@ impl<'l, 'w> Flow<'l, 'w> {
     fn sites_in(&self, function: FnRef, nodes: &[Linked], sites: &mut Vec<Site>) {
         for node in nodes {
             let (origin, raised) = match node {
-                Linked::Raise { class, kind, origin } => (origin, BTreeMap::from([((class.clone(), *origin), Escape { kind: *kind, via: None })])),
-                Linked::Call { targets, raises, origin } => {
+                Linked::Raise {
+                    class,
+                    kind,
+                    origin,
+                } => (
+                    origin,
+                    BTreeMap::from([(
+                        (class.clone(), *origin),
+                        Escape {
+                            kind: *kind,
+                            via: None,
+                        },
+                    )]),
+                ),
+                Linked::Call {
+                    targets,
+                    raises,
+                    origin,
+                } => {
                     let mut out = Escapes::new();
                     self.call(function, targets, raises, *origin, &mut out);
                     (origin, out)
                 }
 
-                Linked::Try { body, handlers, orelse, finally } => {
+                Linked::Try {
+                    body,
+                    handlers,
+                    orelse,
+                    finally,
+                } => {
                     self.sites_in(function, body, sites);
-                    handlers.iter().for_each(|handler| self.sites_in(function, &handler.body, sites));
+                    handlers
+                        .iter()
+                        .for_each(|handler| self.sites_in(function, &handler.body, sites));
                     self.sites_in(function, orelse, sites);
                     self.sites_in(function, finally, sites);
                     continue;
@@ -346,12 +472,21 @@ impl<'l, 'w> Flow<'l, 'w> {
                 Linked::Again => continue,
             };
 
-            let mut classes: Vec<Escaped> = raised.into_iter().map(|((class, _), escape)| Escaped { class, kind: escape.kind }).collect();
+            let mut classes: Vec<Escaped> = raised
+                .into_iter()
+                .map(|((class, _), escape)| Escaped {
+                    class,
+                    kind: escape.kind,
+                })
+                .collect();
             classes.sort_by(|a, b| a.class.cmp(&b.class));
             classes.dedup_by(|a, b| a.class == b.class);
 
             if !classes.is_empty() {
-                sites.push(Site { origin: self.linker.origins[*origin as usize].clone(), classes });
+                sites.push(Site {
+                    origin: self.linker.origins[*origin as usize].clone(),
+                    classes,
+                });
             }
         }
     }

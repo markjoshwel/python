@@ -14,9 +14,15 @@ use crate::world::World;
 /// how many ways out to spell before saying how many more there are
 const ROUTES: usize = 3;
 
+/// how many functions a way out may name before its middle is left out
+const LINKS: usize = 5;
+
 /// the path of a module from the project's root, if it's under it
 pub fn relative<'a>(world: &'a World, module: &'a Module) -> &'a Path {
-    module.path.strip_prefix(&world.root).unwrap_or(&module.path)
+    module
+        .path
+        .strip_prefix(&world.root)
+        .unwrap_or(&module.path)
 }
 
 /// a class with its kind's mark, as a .pyras file would write it: `ValueError?`
@@ -46,15 +52,33 @@ pub fn message(finding: &Finding) -> String {
     let classes = classes.join(", ");
 
     match finding.origin.what.as_str() {
-        "raise" => format!("{classes} is raised and never caught"),
-        what => format!("{classes} from {what} is never caught"),
+        "raise" => format!("uncaught {classes}, raised here"),
+        what => format!("uncaught {classes} from {what}"),
     }
 }
 
 /// one way out, read from the origin up: `load() ← main() ← cli.py itself`
+///
+/// a long one keeps its two ends, which are where a handler would go
 pub fn route(world: &World, route: &[FnRef]) -> String {
-    let names: Vec<String> = route.iter().rev().map(|function| named(world, *function)).collect();
-    names.join(" ← ")
+    let names: Vec<String> = route
+        .iter()
+        .rev()
+        .map(|function| named(world, *function))
+        .collect();
+
+    match names.len() {
+        0..=LINKS => names.join(" ← "),
+        length => {
+            let (near, far) = (&names[..2], &names[length - 2..]);
+            format!(
+                "{} ← … {} more … ← {}",
+                near.join(" ← "),
+                length - 4,
+                far.join(" ← ")
+            )
+        }
+    }
 }
 
 pub fn text(world: &World, analysis: &Analysis, stats: bool) -> String {
@@ -64,13 +88,22 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool) -> String {
         let module = &world.modules[finding.origin.function.module as usize];
         let (line, column) = module.position(finding.origin.at.start().to_u32());
 
-        let _ = writeln!(out, "{}:{line}:{column}: {}", relative(world, module).display(), message(finding));
+        let _ = writeln!(
+            out,
+            "{}:{line}:{column}: {}",
+            relative(world, module).display(),
+            message(finding)
+        );
 
         for way in finding.routes.iter().take(ROUTES) {
-            let _ = writeln!(out, "    out through {}", route(world, way));
+            let _ = writeln!(out, "    gets out through {}", route(world, way));
         }
         if finding.routes.len() > ROUTES {
-            let _ = writeln!(out, "    and {} more ways out", finding.routes.len() - ROUTES);
+            let _ = writeln!(
+                out,
+                "    and {} more ways out",
+                finding.routes.len() - ROUTES
+            );
         }
     }
 
@@ -78,7 +111,12 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool) -> String {
         let module = &world.modules[complaint.module as usize];
         let (line, column) = module.position(complaint.at.start().to_u32());
 
-        let _ = writeln!(out, "{}:{line}:{column}: {}", relative(world, module).display(), complaint.message);
+        let _ = writeln!(
+            out,
+            "{}:{line}:{column}: {}",
+            relative(world, module).display(),
+            complaint.message
+        );
     }
 
     let places = analysis.findings.len();
@@ -89,7 +127,13 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool) -> String {
     };
 
     if stats {
-        let Stats { files, functions, installed, calls, calls_placed } = analysis.stats;
+        let Stats {
+            files,
+            functions,
+            installed,
+            calls,
+            calls_placed,
+        } = analysis.stats;
         let _ = writeln!(
             out,
             "{files} files, {functions} functions, {calls_placed} of {calls} calls placed, {installed} installed modules read"
@@ -138,9 +182,15 @@ struct Report<'a> {
 pub fn json(world: &World, analysis: &Analysis) -> String {
     let place = |function: FnRef| {
         let module = &world.modules[function.module as usize];
-        let line = module.position(module.funcs[function.index as usize].def.start().to_u32()).0;
+        let line = module
+            .position(module.funcs[function.index as usize].def.start().to_u32())
+            .0;
 
-        Place { function: named(world, function), path: relative(world, module), line }
+        Place {
+            function: named(world, function),
+            path: relative(world, module),
+            line,
+        }
     };
 
     let findings = analysis.findings.iter().map(|finding| {
@@ -158,7 +208,11 @@ pub fn json(world: &World, analysis: &Analysis) -> String {
             function: named(world, finding.origin.function),
             message: message(finding),
             classes: &finding.classes,
-            routes: finding.routes.iter().map(|route| route.iter().map(|function| place(*function)).collect()).collect(),
+            routes: finding
+                .routes
+                .iter()
+                .map(|route| route.iter().map(|function| place(*function)).collect())
+                .collect(),
         }
     });
 
@@ -166,10 +220,19 @@ pub fn json(world: &World, analysis: &Analysis) -> String {
         let module = &world.modules[complaint.module as usize];
         let (line, column) = module.position(complaint.at.start().to_u32());
 
-        Complained { path: relative(world, module), line, column, message: &complaint.message }
+        Complained {
+            path: relative(world, module),
+            line,
+            column,
+            message: &complaint.message,
+        }
     });
 
-    let report = Report { findings: findings.collect(), complaints: complaints.collect(), stats: analysis.stats };
+    let report = Report {
+        findings: findings.collect(),
+        complaints: complaints.collect(),
+        stats: analysis.stats,
+    };
     serde_json::to_string_pretty(&report).expect("a report is plain data")
 }
 
@@ -183,10 +246,18 @@ pub fn raises(world: &World, analysis: &Analysis, wanted: &dyn Fn(&Path) -> bool
             continue;
         }
 
-        let line = module.position(module.funcs[function.index as usize].def.start().to_u32()).0;
+        let line = module
+            .position(module.funcs[function.index as usize].def.start().to_u32())
+            .0;
         let classes: Vec<String> = leaves.iter().map(marked).collect();
 
-        let _ = writeln!(out, "{}:{line}: {}: {}", relative(world, module).display(), named(world, *function), classes.join(", "));
+        let _ = writeln!(
+            out,
+            "{}:{line}: {}: {}",
+            relative(world, module).display(),
+            named(world, *function),
+            classes.join(", ")
+        );
     }
 
     out
