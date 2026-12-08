@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "raiseattention-zed"
-version = "2026.12.9-beta.1"
+version = "2026.12.9-beta.2"
 dependencies = [
  "zed_extension_api",
 ]

@@ -142,6 +142,5 @@ it the same way on linux and run it on windows
   appending in a loop, or a module's constants, is told all the same
 - no code actions in the language server
 - only python 3.15's standard library is mined. 3.16 was at alpha 2 when this was written
-- it's on PyPI as a beta, 2026.12.9b1, with wheels for macos and linux only. `release.sh`
-  builds a windows one too, from the next release. it isn't on crates.io or in zed's
-  extensions
+- it's on PyPI as a beta, with wheels for macos, linux and windows. it isn't on
+  crates.io or in zed's extensions

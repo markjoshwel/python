@@ -1,6 +1,6 @@
 [project]
 name = "RaiseAttention"
-version = "2026.12.9b1"
+version = "2026.12.9b2"
 description = "where haven't you caught your exceptions? an uncaught exception checker for python"
 readme = "README.md"
 license = "Unlicense OR 0BSD"

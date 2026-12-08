@@ -6,7 +6,7 @@
 
 point it at a file or a project, and it tells you where you haven't caught your exceptions
 
-version 2026.12.9, beta 1
+version 2026.12.9, beta 2
 
 - [usage](#usage)
   - [installation](#installation)
@@ -29,7 +29,7 @@ version 2026.12.9, beta 1
 it's a beta, so ask for it by version, or let pre-releases in
 
 ```text
-uv tool install raiseattention==2026.12.9b1
+uv tool install raiseattention==2026.12.9b2
 ```
 
 ```text
@@ -39,10 +39,10 @@ pip install --pre raiseattention
 in a project, as a dev dependency:
 
 ```text
-uv add --dev raiseattention==2026.12.9b1
+uv add --dev raiseattention==2026.12.9b2
 ```
 
-there are wheels for macos and linux, and from the next release windows too. anywhere
+there are wheels for macos, linux and windows. anywhere
 else it builds from source, which needs [rust](https://rustup.rs). from a clone, that's
 
 ```text
