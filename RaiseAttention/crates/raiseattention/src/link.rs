@@ -528,7 +528,7 @@ impl<'w> Linker<'w> {
         // what we know of installed code beats what its source seems to say. knowing of
         // something inside a name speaks for the name too, unless it's a module of its own
         if found.external && (know.speaks_for(&dotted) || (here && know.speaks_of(&dotted))) {
-            Val::Ext(dotted)
+            self.ext(dotted)
         } else if here {
             self.lookup(FnRef { module, index: 0 }, name)
         } else {
@@ -551,8 +551,16 @@ impl<'w> Linker<'w> {
             (None, module) => module,
             (Some(name), Val::Module(module)) => self.member(module, name),
             (Some(name), Val::Ext(module)) if module.is_empty() => Val::Ext(name.clone()),
-            (Some(name), Val::Ext(module)) => Val::Ext(format!("{module}.{name}")),
+            (Some(name), Val::Ext(module)) => self.ext(format!("{module}.{name}")),
             _ => Val::Unknown,
+        }
+    }
+
+    /// something installed by name, or what the knowledge says it is: `from sys import stdin`
+    fn ext(&self, name: String) -> Val {
+        match self.world.know.attribute(&name) {
+            Some(class) => Val::ExtInstance(class.into()),
+            None => Val::Ext(name),
         }
     }
 

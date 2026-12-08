@@ -3,7 +3,8 @@
 # read after stdlib-3.15.pyras, so an entry here replaces the mined one of the same
 # name. docs/PYRAS.md explains the format. in short:
 #
-#   name: Class, Class if keyword|outside, Class unless keyword|count|literal|numeric|memory
+#   name: Class, Class if keyword|outside, Class unless keyword|count|literal|numeric|memory,
+#         Class before 3.13 (only on pythons older than that, if the project supports one)
 #   Class!  the world's fault, always told      Class?  maybe, told when strict
 #   Class~  a bug, told when pedantic           -       raises nothing worth telling
 #   name -> Class    what calling it returns    name = Class    what the attribute is
@@ -56,9 +57,11 @@ pathlib.Path.{copy,copy_into,move,move_into}: OSError
 pathlib.Path.resolve: OSError if strict, RuntimeError before 3.13
 pathlib.Path.relative_to: ValueError?
 pathlib.Path.{with_name,with_suffix,with_stem}: ValueError?
-pathlib.Path.{exists,is_file,is_dir,is_symlink,is_mount,is_absolute,absolute,expanduser,joinpath,glob,rglob,match}: -
+pathlib.Path.{exists,is_file,is_dir,is_symlink,is_mount,is_absolute,absolute,joinpath,glob,rglob,match}: -
 pathlib.Path.{as_posix,as_uri,is_relative_to,is_junction,is_socket,is_fifo,is_block_device,is_char_device}: -
-pathlib.Path.{cwd,home}: -
+pathlib.Path.cwd: -
+# with no HOME and no password entry for the user
+pathlib.Path.{expanduser,home}: RuntimeError
 
 pathlib.Path.open -> io.TextIOWrapper
 pathlib.Path.{joinpath,resolve,absolute,expanduser,with_name,with_suffix,with_stem,relative_to,cwd,home,rename,replace} -> pathlib.Path
@@ -88,7 +91,8 @@ os.environ.{get,items,keys,values,setdefault,copy,pop}: -
 os.path.{getsize,getmtime,getatime,getctime,samefile}: OSError
 os.path.relpath: ValueError?
 os.path.commonpath: ValueError?
-os.path.{exists,lexists,isfile,isdir,islink,ismount,join,split,splitext,basename,dirname,abspath,realpath}: -
+os.path.{exists,lexists,isfile,isdir,islink,ismount,join,split,splitext,basename,dirname,abspath}: -
+os.path.realpath: OSError if strict
 os.path.{normpath,normcase,expanduser,expandvars,isabs}: -
 
 shutil.{copy,copy2,copyfile,copyfileobj,copymode,copystat,copytree,move,chown,disk_usage}: OSError
@@ -116,6 +120,7 @@ subprocess.CompletedProcess.check_returncode: subprocess.CalledProcessError
 subprocess.run -> subprocess.CompletedProcess
 
 sys.exit: -
+sys.stdin = io.TextIOWrapper
 signal.signal: ValueError?, OSError
 time.{sleep,time,monotonic,perf_counter,process_time,time_ns,monotonic_ns}: -
 time.strptime: ValueError! unless literal
@@ -156,7 +161,8 @@ struct.{pack,pack_into,calcsize}: struct.error?
 shlex.split: ValueError!
 codecs.{decode,open}: UnicodeDecodeError, LookupError?
 urllib.parse.{urlparse,urlsplit}: ValueError?
-urllib.parse.{quote,quote_plus,unquote,unquote_plus,urlencode,urljoin,parse_qs,parse_qsl,urlunsplit,urlunparse}: -
+urllib.parse.{quote,quote_plus,unquote,unquote_plus,urlencode,urljoin,urlunsplit,urlunparse}: -
+urllib.parse.{parse_qs,parse_qsl}: ValueError if strict_parsing, ValueError if max_num_fields
 email.message_from_string: -
 csv.{reader,writer,DictReader,DictWriter}: -
 configparser.ConfigParser.read: configparser.Error

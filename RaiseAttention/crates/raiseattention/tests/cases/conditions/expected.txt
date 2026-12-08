@@ -14,10 +14,12 @@ conditions.py:25:17: uncaught json.JSONDecodeError from json.load()
     gets out through main() ← conditions.py itself
 conditions.py:26:11: uncaught json.JSONDecodeError from json_loads()
     gets out through main() ← conditions.py itself
+conditions.py:26:22: uncaught OSError, UnicodeDecodeError from sys.stdin.read()
+    gets out through main() ← conditions.py itself
 conditions.py:28:5: uncaught OSError from subprocess.run()
     gets out through main() ← conditions.py itself
 conditions.py:29:5: uncaught OSError, subprocess.CalledProcessError from subprocess.run()
     gets out through main() ← conditions.py itself
 conditions.py:30:5: uncaught OSError, subprocess.TimeoutExpired from subprocess.run()
     gets out through main() ← conditions.py itself
-11 places let exceptions out uncaught
+12 places let exceptions out uncaught
