@@ -240,18 +240,22 @@ pub fn analyse(world: &mut World) -> Analysis {
             )
         });
 
-        // FileNotFoundError beside OSError says nothing OSError didn't
+        // FileNotFoundError beside OSError says nothing OSError didn't, unless it's told
+        // sooner: a NotImplementedError that's the world's doing isn't a maybe RuntimeError
         let uncovered = |classes: BTreeMap<String, Kind>| {
-            let names: Vec<String> = classes.keys().cloned().collect();
-            let covered = |class: &str| {
-                names.iter().any(|other| {
-                    other != class && linker.is_a(class, other) && !linker.is_a(other, class)
+            let listed = classes.clone();
+            let covered = |class: &str, kind: Kind| {
+                listed.iter().any(|(other, told)| {
+                    other != class
+                        && *told <= kind
+                        && linker.is_a(class, other)
+                        && !linker.is_a(other, class)
                 })
             };
 
             classes
                 .into_iter()
-                .filter(|(class, _)| !covered(class))
+                .filter(|(class, kind)| !covered(class, *kind))
                 .map(|(class, kind)| Escaped { class, kind })
                 .collect()
         };

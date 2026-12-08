@@ -209,7 +209,7 @@ calls work done. it says the same on every run and every platform
 | exit | means |
 | --- | --- |
 | 0 | nothing gets out, and every ignore and docstring raises still stops something |
-| 1 | something gets out, an ignore or a docstring raises needs fixing, or a line of knowledge was left out |
+| 1 | something gets out, an ignore or a docstring raises needs fixing, or some knowledge couldn't be used |
 | 2 | it couldn't look: a path that isn't there, or configuration it can't read |
 
 in CI:
