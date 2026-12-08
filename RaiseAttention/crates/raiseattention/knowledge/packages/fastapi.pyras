@@ -1,3 +1,34 @@
 # exceptions a framework catches by itself, so they may escape
 
 allow fastapi.HTTPException fastapi.RequestValidationError fastapi.WebSocketDisconnect
+
+# fastapi (read from 0.165.2, on starlette 1.10.0): wiring an app up. it runs once, as the
+# app starts, on paths, prefixes, routers and dependencies written in the code, so what
+# it raises is the code's misuse: a failed assert on a prefix or path, a path that doesn't
+# compile or names a parameter twice, a router included in itself, a dependency's
+# signature fastapi can't use, middleware added after the start. a decorator like
+# `@router.get(path)` adds its route where it's written, so it's told there. named by the
+# module each is defined in, which is where `from fastapi import ...` leads, and the
+# app's methods from starlette are named on it
+fastapi.applications.FastAPI: AssertionError~, ValueError~, re.PatternError~, fastapi.FastAPIError~
+fastapi.applications.FastAPI.{setup,include_router,add_api_route,api_route,add_api_websocket_route,websocket,get,put,post,delete,options,head,patch,trace,frontend,route,websocket_route,add_route,add_websocket_route,mount,host}: AssertionError~, ValueError~, re.PatternError~, fastapi.FastAPIError~
+fastapi.applications.FastAPI.{on_event,add_event_handler,middleware,exception_handler,add_exception_handler}: AssertionError~
+fastapi.applications.FastAPI.add_middleware: RuntimeError~
+fastapi.routing.APIRouter: AssertionError~, ValueError~
+fastapi.routing.APIRouter.{include_router,add_api_route,api_route,add_api_websocket_route,websocket,get,put,post,delete,options,head,patch,trace,frontend,route,websocket_route,add_route,add_websocket_route,mount,host}: AssertionError~, ValueError~, re.PatternError~, fastapi.FastAPIError~
+fastapi.routing.APIRouter.{on_event,add_event_handler}: AssertionError~
+fastapi.param_functions.{Depends,Security}: ValueError~
+fastapi.applications.FastAPI.router = fastapi.routing.APIRouter
+
+# the schema's built from the routes' models the first time it's asked for
+fastapi.applications.FastAPI.openapi: AssertionError~, pydantic.PydanticUserError~
+# a route's name is the code's, but its parameters may not be
+fastapi.applications.FastAPI.url_path_for: starlette.NoMatchFound?
+fastapi.routing.APIRouter.url_path_for: starlette.NoMatchFound?
+# calling the app serves a request, and what gets out of that is what gets out of its
+# routes, which are roots of their own and told there
+fastapi.applications.FastAPI.{build_middleware_stack,__call__}: -
+fastapi.routing.APIRouter.__call__: -
+
+class fastapi.FastAPIError(RuntimeError)
+class starlette.NoMatchFound(Exception)
