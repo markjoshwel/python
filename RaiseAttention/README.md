@@ -172,9 +172,20 @@ def main() -> None:
     """
 ```
 
-or on the line it starts on, or the `def` line of the function it gets out of. a module's
-body has neither, so what gets out of `app.py itself`, as in the example above, is
-ignored where it starts, or caught
+what gets out of `app.py itself`, as in the example above, goes in the module's own
+docstring, at the top of the file
+
+```python
+"""
+print the port the settings say
+
+raises:
+    `OSError`
+        if the settings can't be read
+"""
+```
+
+or say it on the line it starts on, or the `def` line of the function it gets out of
 
 ```python
 settings = json.loads(path.read_text())  # ra: ignore[OSError, UnicodeDecodeError]
@@ -184,7 +195,7 @@ settings = json.loads(path.read_text())  # ra: ignore[OSError, UnicodeDecodeErro
 saying why. an ignore without brackets is told off instead of obeyed
 
 an ignore that stops nothing is told off too, and so is a class in a docstring's raises
-that can't get out of the function, so they don't pile up. where it can't see everything,
+that can't get out of what it's the docstring of, so they don't pile up. where it can't see everything,
 like a line with a call it couldn't place, it keeps quiet
 
 what a framework catches for you is known: `fastapi.HTTPException`, `click.ClickException`,

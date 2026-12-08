@@ -55,6 +55,13 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         let mut body = Vec::new();
         walker.statements(&tree.body, &mut body);
         walker.funcs[0].body = body;
+
+        // a module's body is a root too, so its docstring may say what it lets out
+        if let Some(Stmt::Expr(first)) = tree.body.first()
+            && let ast::Expr::StringLiteral(string) = first.value.as_ref()
+        {
+            walker.funcs[0].declared = docstring::declared(string.value.to_str());
+        }
     }
 
     let mut lines = vec![0];

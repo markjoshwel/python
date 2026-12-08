@@ -330,13 +330,17 @@ pub fn analyse(world: &mut World) -> Analysis {
             .filter(|name| !declared_used.contains(&(*function, *name)))
             .collect();
         if !dead.is_empty() {
+            let module = &world.modules[function.module as usize];
+            let whose = match function.index {
+                0 => crate::report::relative(world, module),
+                _ => format!("{}()", definition.qualname),
+            };
             analysis.complaints.push(Complaint {
                 module: function.module,
                 at: definition.def,
                 message: format!(
-                    "{} is in {}()'s raises, but can't get out of it",
-                    dead.join(", "),
-                    definition.qualname
+                    "{} is in {whose}'s raises, but can't get out of it",
+                    dead.join(", ")
                 ),
             });
         }
