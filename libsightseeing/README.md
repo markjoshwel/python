@@ -1,6 +1,6 @@
 # libsightseeing
 
-a shared library for file finding and source resolution with gitignore support,
+find a project's root and its files, minding .gitignore,
 after i needed a simple way to find files while respecting .gitignore
 
 ## installation
@@ -11,105 +11,66 @@ pip install libsightseeing
 
 ## usage
 
-### finding project root
-
 ```python
-from libsightseeing import find_project_root
+from pathlib import Path
 
-# find project root from current directory
-root = find_project_root()
-if root:
-    print(f"found project at: {root}")
+from libsightseeing import find_files, find_project_root
 
-# find from a subdirectory
-root = find_project_root("~/Works/example/sub/dir")
-if root:
-    print(f"found project at: {root}")  # ~/Works/example
+# the nearest directory up from here with a .git or pyproject.toml in it
+root = find_project_root() or Path.cwd()
 
-# use with custom markers
-root = find_project_root(
-    ".",
-    markers=[".git", "pyproject.toml", "package.json"]
-)
-```
+# or, the nearest one with your tool's configuration in it
+root = find_project_root(markers=["mytool.toml", "pyproject.toml"]) or Path.cwd()
 
-### finding files (simple)
-
-```python
-from libsightseeing import find_files
-
-# find all python files
-files = find_files(".", include=["*.py"])
-
-# find files excluding tests
-files = find_files("src", exclude=["tests"])
-
-# include gitignored files
-files = find_files(".", include=["*.py"], respect_gitignore=False)
-```
-
-### finding files (advanced)
-
-use `SourceResolver` when you need more control or want to reuse the resolver:
-
-```python
-from libsightseeing import SourceResolver
-
-# create a reusable resolver
-resolver = SourceResolver(
-    root=".",
-    include=["src/**/*.py"],
-    exclude=["tests", "*.pyc"],
+# then the files under it
+files = find_files(
+    root,
+    include=["src/**/*.py", "tests/**/*.py"],
+    exclude=["build", "dist"],
     respect_gitignore=True,
 )
-
-# resolve files multiple times (e.g., in a watch loop)
-files = resolver.resolve()
 ```
 
-### combining both
+there are just the two functions:
 
-```python
-from libsightseeing import find_project_root, find_files
+- `find_project_root(start=".", markers=(".git", "pyproject.toml"))` \
+  the nearest directory at or above `start` that has any of the markers in it,
+  or `None`
 
-# find project root first, then find files there
-root = find_project_root(".")
-if root:
-    files = find_files(root, include=["*.py"])
-```
+- `find_files(root=".", include=None, exclude=None, respect_gitignore=True)` \
+  sorted, resolved paths of the files under `root`
 
-## api differences
+## patterns
 
-**`find_files()` vs `SourceResolver`**
+include and exclude patterns are gitignore-style, and relative to `root`:
 
-- **`find_files()`** — simple one-liner function. creates a resolver internally
-  and returns files immediately. use this for one-off file finding.
+- `*.py` matches python files anywhere
+- `src/**/*.py` matches python files anywhere under `src`
+- `src/*.py` matches python files directly in `src` only
+- `build` leaves out any file or directory called `build`
 
-- **`SourceResolver`** — class-based api. gives you a reusable resolver object
-  that you can call `.resolve()` on multiple times. use this when you need to
-  search the same directory repeatedly or want more control.
+leaving out `include` finds every file. leaving out `exclude` leaves out
+`.git` and `.venv`; passing your own replaces those, so add them back if you
+want them gone too.
 
-both respect .gitignore and support the same include/exclude patterns.
+## .gitignore
 
-## features
+with `respect_gitignore=True`, files are left out the way git would:
 
-- **find project root**  
-  walk up the tree looking for .git, pyproject.toml, package.json, cargo.toml, etc.
+- `.gitignore` files in `root` and below apply to what is under them
+- `.gitignore` files above `root` apply too, up to the repository root
+  (the nearest directory with a `.git`), so searching a subdirectory gives
+  the same answer as searching the whole repository would for it
+- a deeper `.gitignore` wins over a shallower one, so `!pattern` in a
+  subdirectory can bring back a file a parent ignored
+- the repository's `.git/info/exclude` applies too, below every `.gitignore`
 
-- **respects .gitignore**  
-  automatically excludes gitignored files
+excluded and ignored directories are never walked into, so a large
+`node_modules` or `.venv` costs nothing. symlinked directories aren't followed
+either, as git doesn't follow them.
 
-- **glob patterns**  
-  supports include/exclude patterns
-
-- **simple one-liner**  
-  `find_files()` and `find_project_root()` for quick usage
-
-- **configurable resolver**  
-  `SourceResolver` for advanced cases
-
-- **lightweight**  
-  only depends on pathspec
+the one thing git reads that libsightseeing doesn't is your global gitignore
+(`core.excludesFile`), as that means reading git's configuration.
 
 ## licence
 

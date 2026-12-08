@@ -1,10 +1,10 @@
 [project]
 name = "libsightseeing"
-version = "2026.5.15"
-description = "a shared library for file finding and source resolution with gitignore support"
+version = "2026.12.8"
+description = "find a project's root and its files, minding .gitignore"
 readme = "README.md"
 license = "Unlicense OR 0BSD"
-license-files = ["LICEN[CS]E*", "LICENCING"]
+license-files = ["LICEN[CS]E*", "UNLICENSE", "LICENCING"]
 requires-python = ">=3.10"
 authors = [
     {name = "Mark Joshwel", email = "mark@joshwel.co"},
@@ -65,6 +65,11 @@ python_files = ["test_*.py"]
 python_version = "3.11"
 strict = true
 ignore_missing_imports = true
+
+[tool.meadoc]
+# tests are left out, as their names say what each one checks
+include = ["libsightseeing/**/*.py"]
+module-docstrings = true
 
 [tool.ruff]
 target-version = "py311"
