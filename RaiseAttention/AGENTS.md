@@ -19,6 +19,7 @@ crates/raiseattention/src/
 crates/raiseattention/knowledge/
   stdlib-3.15.pyras   mined by standardstubber, never edited by hand
   curated.pyras       the standard library by hand, read after it
+  demonic.pyras       the builtin types by hand, read only at `demonic`
   packages/           other packages by hand, a file each, read with it
 crates/raiseattention/tests/
   cases/        a small project per directory, with the expected.txt it should give
@@ -82,6 +83,14 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
   with lf line endings. the `checker` job in CI runs on linux, windows and macos
 - `clippy --fix` once turned a comparison in `tests/lsp.rs` into one that never matched.
   run the tests after it
+- `demonic` mustn't move the other levels. extraction is cached and can't know the
+  level, so it always makes what `demonic` needs: `Node::Op`, `Args.guarded`, fleeting
+  facts, and the `Expr` variants that are Unknown elsewhere or carry what they were
+  before (`Builtin`, `Demonic`, `Either`). linking acts on them only where the module is
+  at `demonic`. after a change, run main's build and yours at the other three levels on a
+  real project or two and diff them, `--unplaced` and `--json` too
+- a fact added where there wasn't one moves `strict`. one only `demonic` should go by goes
+  in `fleeting`, which only `demonic`'s checks read
 
 ## the repository
 
@@ -145,6 +154,12 @@ it the same way on linux and run it on windows
   program wrote itself, or anything that needs an argument followed into a function,
   appending in a loop, or a module's constants, is told all the same
 - no code actions in the language server
+- at `demonic`, `i < len(xs)` isn't enough for `xs[i]`, since nothing says i isn't
+  negative, even when it's only ever 0 and `+= 1`. nor is a check of a value followed into
+  a function it's handed to, as `path.relative_to(root)` in a closure over a walk of root
+- `expand()` in `know.rs` takes one pair of braces, and `packages/bs4.pyras` and
+  `packages/starlette.pyras` each have a line with two, which says nothing. fixing it
+  would move the other levels
 - only python 3.15's standard library is mined. 3.16 was at alpha 2 when this was written
 - it's on PyPI as a beta, with wheels for macos, linux and windows. it isn't on
   crates.io or in zed's extensions

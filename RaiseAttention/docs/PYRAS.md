@@ -9,6 +9,10 @@ later one replaces an earlier one:
      don't edit it
    - `curated.pyras` is the standard library by hand, read after it
    - `packages/<package>.pyras` is other packages by hand, read with it
+   - `demonic.pyras` is the builtin types by hand, read only at `demonic`. where it has
+     an entry, it replaces the others at that level, and anything read after the built-in
+     files replaces it. at the other levels, raising nothing and not being known come to
+     the same, so it'd say nothing there
 2. `raises.pyras` in the installed package's own folder, where it'd keep its `py.typed`
 3. a `<package>-raises/` folder of `.pyras` files in site-packages, written for a package
    by someone else. it's what a `-stubs` package is to a type checker, and it beats the
@@ -55,6 +59,10 @@ one thing per line. `#` starts a comment
 | `allow click.ClickException` | classes something else catches for you |
 
 `os.{remove,unlink}: OSError` is both lines at once. a name has one pair of braces at most
+
+a class after `->` or `=` may say what's in it, which `demonic` goes by: `list[str]`,
+`tuple[str, str, str]`, `tuple[str, ...]`, `dict[str, int]`, or anything else with one,
+`Iterator[tuple[str, list[str]]]`
 
 ## names
 

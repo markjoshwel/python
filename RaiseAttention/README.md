@@ -55,6 +55,7 @@ cargo install --path crates/raiseattention
 raiseattention check                  # the project you're in
 raiseattention check src/app.py       # the project, but only told about one file
 raiseattention check --level strict   # the maybes too
+raiseattention check --level demonic src/payments/  # and whatever it can't show won't raise
 raiseattention check --json           # for programs
 raiseattention check --stats          # and how much of the project it understood
 raiseattention check --unplaced       # and the calls it couldn't place
@@ -139,22 +140,64 @@ isn't either: whether that one can fail depends on what's in the file, so it wai
 
 ## how much does it tell?
 
-every exception is one of three kinds, by whose fault it'd be
+every exception is one of three kinds, by whose fault it'd be, and `demonic` adds a fourth
+for what it can't see
 
 | kind | whose fault | examples | told at |
 | --- | --- | --- | --- |
 | condition | the world's | a file that isn't there, a network that's down, text that isn't json | `normal` |
 | maybe `?` | depends on the data | `int(text)`, `mapping[key]`, `path.relative_to(other)` | `strict` |
 | bug `~` | yours | `TypeError`, `AttributeError`, `AssertionError`, `NotImplementedError` | `pedantic` |
+| unknown `?` | nobody's, yet | a call it can't see into, `xs[i]`, `a / b`, `a, b = pair`, `next(it)` | `demonic` |
 
 `SystemExit`, `KeyboardInterrupt` and the like are never told, since getting out is
 what they're for
+
+`demonic` turns the silence around, for code that must never fail. what it can't show
+won't raise, it tells: a call it can't place is `Unknown?`, said with what would let it
+see, and what python does without a call is told unless the check you'd write anyway
+rules it out
+
+```python
+def mean(amounts) -> float:
+    total = 0.0
+    for amount in amounts:
+        total += float(amount.strip())
+    return total / len(amounts)
+
+
+def first(names: list[str]) -> str:
+    return names[0].title()
+```
+
+```text
+pay.py:4:18: uncaught ValueError? from float()
+    gets out through mean()
+pay.py:4:31: uncaught Unknown? from amount.strip()
+    nothing says what amount is: annotate it
+    gets out through mean()
+pay.py:5:12: uncaught ZeroDivisionError? from total / len(amounts)
+    gets out through mean()
+pay.py:9:12: uncaught IndexError? from names[…]
+    gets out through first()
+4 places let exceptions out uncaught
+```
+
+`amounts: list[str]`, an `if not amounts: return 0.0`, a `try` around the `float()` and
+`names[0].title() if names else ""` make it say nothing
+
+it's for a file or a folder, not a whole project. with a strict type checker it comes
+close to "can't fail", but it isn't a proof: `MemoryError`, `RecursionError`, and a
+`TypeError` from the wrong type are left out. [docs/MODEL.md](docs/MODEL.md#turning-the-silence-around)
+has what it tells, what rules each one out, and what it leaves out
 
 the level is set for the project, for some paths of it, or for a file:
 
 ```python
 # ra: strict
 ```
+
+or `# ra: demonic`, which is the way to keep it to the files that need it
 
 ## telling it you know
 
@@ -218,6 +261,18 @@ in CI:
 - run: raiseattention check
 ```
 
+code that must never fail can be held to `demonic` on its own, while the rest stays as
+it is
+
+```toml
+[[tool.raiseattention.overrides]]
+paths = ["src/app/payments/**"]
+level = "demonic"
+```
+
+a `demonic` finding is fixed like any other: annotate what it can't place, add the check,
+catch it, or ignore it with a reason. `# ra: ignore[Unknown] why` ignores what it can't see
+
 `--unplaced` lists what it isn't looking at, and `--by-root` groups the same findings by
 the root they get out of, most first. neither changes the exit code. `--json` always has
 both groupings: `findings`, and `roots` with each one's indices into it
@@ -239,7 +294,7 @@ in `pyproject.toml` under `[tool.raiseattention]`, or in a `raiseattention.toml`
 
 ```toml
 [tool.raiseattention]
-level = "normal"            # or "strict", or "pedantic"
+level = "normal"            # or "strict", "pedantic", or "demonic"
 roots = "uncalled"          # or "public", if you're a library: see docs/MODEL.md
 exclude = ["scripts/**"]    # files to leave out
 tests = false               # test files are left out unless this is true
@@ -283,8 +338,8 @@ level = "strict"
 
 - it isn't a type checker. it follows imports, annotations, type aliases, `x = Class()`,
   `self`, return types, properties, overrides and protocols, and guesses by method name
-  where that's safe. what it can't place, it says nothing about. `--stats` shows how much
-  that is, and `--unplaced` which calls
+  where that's safe. what it can't place, it says nothing about, but at `demonic`, where
+  that's what it tells. `--stats` shows how much that is, and `--unplaced` which calls
 - compiled extension modules that aren't in a `.pyras` file are silent
 - a function kept in a dict or a list and called from there looks like nothing calls it,
   and so does one handed to a class and kept on the instance

@@ -22,6 +22,7 @@ an exception says one of two things: the world didn't cooperate, or the program 
 | condition | the file isn't there, the network is down, the text isn't json | catch it, somewhere | `normal` |
 | maybe `?` | this value is wrong, and whose value it is can't be seen from here | check, if it came from outside | `strict` |
 | bug `~` | the code is wrong: a `TypeError`, an `AttributeError`, a failed assert | fix the code. catching it hides it | `pedantic` |
+| unknown `?` | a call it can't see into, or something python does that may fail: `xs[i]`, `a / b` | annotate it, check it, or say it in a `.pyras` file | `demonic` |
 | exit | `SystemExit`, `KeyboardInterrupt`, `GeneratorExit` | nothing. they're meant to get out | never |
 
 you can prove a bug absent by reading the code. you can't prove a condition absent,
@@ -137,7 +138,8 @@ four ways out and not the fifth is told, with the fifth
 yes, and it's the default. `normal` tells conditions that really get out of a program,
 which is short enough to read and nearly all worth acting on. the rest is opt-in and
 local: a file that parses outside data can be `# ra: strict`, a library can use
-`roots = "public"`, and `pedantic` is there for the curious
+`roots = "public"`, and `pedantic` is there for the curious. `demonic` is the other end,
+for the few files that must never fail
 
 ## what it gives up
 
@@ -145,3 +147,54 @@ it's unsound on purpose. where a call can't be placed, nothing is said about it.
 checker that guesses loudly gets turned off, and one that's turned off catches nothing.
 `raiseattention check --stats` says how many calls were placed, so you know how much
 it's seeing
+
+## turning the silence around
+
+`demonic` is for code that must never fail: a file or a folder of it, not a whole
+project. it tells everything `pedantic` does, and turns [what it gives up](#what-it-gives-up)
+around: what it can't show won't raise, it tells
+
+- a call it can't place, or can't see into, raises `Unknown?`, said with what would let
+  it see: an annotation, a return annotation, or an entry in a `.pyras` file. a function
+  handed in could raise anything, so calling one is told too. `except Exception` catches
+  `Unknown`, and `# ra: ignore[Unknown]` ignores it
+- what python does without a call is told, unless the check you'd write anyway rules it
+  out. an `if`, a `while`, a ternary, an `and`, or an early `return`, `raise` or call of a
+  `-> NoReturn` function all count, up to whatever undoes them
+
+| what | raises | ruled out by |
+| --- | --- | --- |
+| `a / b`, `a // b`, `a % b`, `divmod(a, b)` | `ZeroDivisionError` | a divisor written out that isn't 0, `if b`, `b != 0`, `b > 0`, `max(b, 1)`. `%` of text formats it, and `/` of a path joins it |
+| `xs[i]`, `xs[i] = x`, `del xs[i]` | `IndexError`, `KeyError` | a slice, `if xs` for `xs[0]` and `xs[-1]`, `len(xs) >= n`, `0 <= i < len(xs)`, `for i in range(len(xs))` or `enumerate(xs)`, `key in d`, `for key in d` |
+| `a, b = pair`, `for a, b in pairs` | `ValueError` | a tuple of that length, written out or annotated, `partition()`, `divmod()`, `enumerate()`, `zip()`, `items()`, `len(xs) == 2` |
+| `xs.pop()`, `xs.remove(x)`, `xs.index(x)`, `d.pop(k)`, `d.popitem()`, `s.remove(x)` | `IndexError`, `ValueError`, `KeyError` | `if xs`, `while xs`, `x in xs`, a default |
+| `next(it)` | `StopIteration` | a default |
+| `int(text)`, `float(text)` | `ValueError` | a literal, a number, and for `int()`, `text.isdecimal()` |
+| `text.encode()`, `data.decode()` | `UnicodeEncodeError`, `UnicodeDecodeError` | an `errors=` |
+| `assert` | `AssertionError` | nothing: it's there to fail |
+| `str(x)`, `repr(x)`, `f"{x}"`, `print(x)`, `len(x)`, `a + b`, `for x in xs`, `xs[i]` on a class of the project's | what its own `__str__`, `__len__`, `__add__`, `__iter__` or `__getitem__` raises | what rules out a call |
+
+the builtin types are known well enough not to drown it: [`demonic.pyras`](../crates/raiseattention/knowledge/demonic.pyras)
+says `" ".join()`, `xs.append()`, `d.get()` and the rest raise nothing, and what each
+gives back, so `text.split(",")[0].strip()` is seen all the way. it's read at `demonic`
+only, since at the other levels raising nothing and not being known come to the same
+
+values are followed no further than at the other levels, but every binding of a name has
+to agree on its class, or it's unknown. a parameter annotated `str | Path` and made a
+`Path` is a `Path`, and `line = line.strip()` keeps `line` a `str`. `cast(T, x)` is a `T`
+
+what it leaves out, and why:
+
+- `MemoryError`, `RecursionError`, `KeyboardInterrupt` and `SystemExit`: anything can
+  raise the first two, and the others are meant to get out
+- `TypeError` and `AttributeError` from a value of the wrong type. that's a type
+  checker's, and `demonic` takes the annotations at their word
+- `**` and shifts, which can overflow or be of a negative, a float that's inf or nan made
+  an `int`, `range()` with a step of 0, `bytes(-1)`, and printing or writing to a closed stdout
+- the comparisons, `__bool__`, `__contains__`, `__hash__`, `__getattr__`, descriptors,
+  `__index__`, the reflected `__radd__` and the rest, and the async dunders
+- anything inside installed code, which is told as it is at `pedantic`
+
+so `demonic` with a strict type checker comes close to "can't fail", but it isn't a proof.
+what it can't see, it says it can't see. what it leaves out above, it says nothing of
+
