@@ -1,0 +1,288 @@
+# what we know better than the documentation and the source
+#
+# read after stdlib-3.15.pyras, so an entry here replaces the mined one of the same
+# name. docs/PYRAS.md explains the format. in short:
+#
+#   name: Class, Class if keyword|outside, Class unless keyword|count|literal|numeric
+#   Class!  the world's fault, always told      Class?  maybe, told when strict
+#   Class~  a bug, told when pedantic           -       raises nothing worth telling
+#   name -> Class    what calling it returns    name = Class    what the attribute is
+#   duck method: name    a method name telling enough to go by without knowing its object
+#
+# what belongs here is the boundary with the world: files, processes, the network,
+# and parsing what came from any of them. everything else is better left unsaid
+
+
+# builtins
+
+open: OSError
+open -> io.TextIOWrapper
+input: EOFError
+# text from outside may be anything, and elsewhere we can't tell whose text it is
+int: ValueError! if outside, ValueError? unless literal unless numeric
+float: ValueError! if outside, ValueError? unless literal unless numeric
+complex: ValueError? unless literal unless numeric
+next: StopIteration? unless 2
+compile: SyntaxError!, ValueError?
+__import__: ImportError!
+getattr: AttributeError~ unless 3
+max: ValueError? unless 2
+min: ValueError? unless 2
+
+# said to raise by the docs, but only ever through the programmer's own hand
+{print,len,str,repr,bool,list,dict,set,tuple,frozenset,sorted,reversed,enumerate,zip,map,filter,range,iter}: -
+{isinstance,issubclass,hasattr,setattr,delattr,callable,id,hash,type,super,vars,dir,format,round,abs,sum,all,any}: -
+{bytes,bytearray,memoryview,chr,ord,hex,oct,bin,divmod,pow,slice,object,property,staticmethod,classmethod}: -
+
+str.encode: -
+bytes.decode: UnicodeDecodeError?
+bytearray.decode: UnicodeDecodeError?
+duck decode: bytes.decode
+
+
+# files
+
+io.TextIOWrapper.{read,readline,readlines}: OSError, UnicodeDecodeError
+io.TextIOWrapper.{write,writelines,flush,truncate,seek}: OSError
+io.TextIOWrapper.{close,fileno,tell,readable,writable,seekable,isatty,__enter__,__exit__}: -
+io.open: OSError
+io.open -> io.TextIOWrapper
+
+pathlib.Path: -
+pathlib.Path.read_text: OSError, UnicodeDecodeError
+pathlib.Path.{read_bytes,write_text,write_bytes,touch,mkdir,rmdir,unlink,rename,replace,open}: OSError
+pathlib.Path.{symlink_to,hardlink_to,readlink,chmod,lchmod,stat,lstat,owner,group,samefile,iterdir}: OSError
+pathlib.Path.{copy,copy_into,move,move_into}: OSError
+pathlib.Path.resolve: OSError if strict
+pathlib.Path.relative_to: ValueError?
+pathlib.Path.{with_name,with_suffix,with_stem}: ValueError?
+pathlib.Path.{exists,is_file,is_dir,is_symlink,is_mount,is_absolute,absolute,expanduser,joinpath,glob,rglob,match}: -
+pathlib.Path.{as_posix,as_uri,is_relative_to,is_junction,is_socket,is_fifo,is_block_device,is_char_device}: -
+pathlib.Path.{cwd,home}: -
+
+pathlib.Path.open -> io.TextIOWrapper
+pathlib.Path.{joinpath,resolve,absolute,expanduser,with_name,with_suffix,with_stem,relative_to,cwd,home,rename,replace} -> pathlib.Path
+pathlib.Path.parent = pathlib.Path
+
+duck read_text: pathlib.Path.read_text
+duck read_bytes: pathlib.Path.read_bytes
+duck write_text: pathlib.Path.write_text
+duck write_bytes: pathlib.Path.write_bytes
+duck mkdir: pathlib.Path.mkdir
+duck rmdir: pathlib.Path.rmdir
+duck unlink: pathlib.Path.unlink
+duck touch: pathlib.Path.touch
+duck iterdir: pathlib.Path.iterdir
+duck symlink_to: pathlib.Path.symlink_to
+duck hardlink_to: pathlib.Path.hardlink_to
+duck readlink: pathlib.Path.readlink
+duck relative_to: pathlib.Path.relative_to
+
+os.{remove,unlink,rename,renames,replace,mkdir,makedirs,rmdir,removedirs,listdir,scandir,stat,lstat}: OSError
+os.{chmod,chown,link,symlink,readlink,truncate,utime,open,read,write,fsync,ftruncate,fdopen,pipe,dup,dup2}: OSError
+os.{chdir,kill,mkfifo,startfile,sendfile,lseek,fstat,statvfs,getxattr,setxattr}: OSError
+os.{execv,execve,execvp,execvpe,execl,execle,execlp,execlpe,spawnv,spawnl,posix_spawn}: OSError
+os.{walk,getcwd,getpid,getenv,access,fspath,fsencode,fsdecode,cpu_count,urandom,close,getuid,umask}: -
+os.environ.__getitem__: KeyError!
+os.environ.{get,items,keys,values,setdefault,copy,pop}: -
+os.path.{getsize,getmtime,getatime,getctime,samefile}: OSError
+os.path.relpath: ValueError?
+os.path.commonpath: ValueError?
+os.path.{exists,lexists,isfile,isdir,islink,ismount,join,split,splitext,basename,dirname,abspath,realpath}: -
+os.path.{normpath,normcase,expanduser,expandvars,isabs}: -
+
+shutil.{copy,copy2,copyfile,copyfileobj,copymode,copystat,copytree,move,chown,disk_usage}: OSError
+shutil.{make_archive,unpack_archive}: OSError, ValueError?
+shutil.rmtree: OSError unless ignore_errors
+shutil.{which,get_terminal_size}: -
+
+tempfile.{mkstemp,mkdtemp,TemporaryFile,NamedTemporaryFile,SpooledTemporaryFile,TemporaryDirectory}: OSError
+tempfile.{gettempdir,gettempprefix}: -
+
+fcntl.{flock,lockf,fcntl,ioctl}: OSError
+mmap.mmap: OSError, ValueError?
+
+
+# processes
+
+subprocess.run: OSError, subprocess.CalledProcessError if check, subprocess.TimeoutExpired if timeout
+subprocess.{check_call,check_output}: OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired if timeout
+subprocess.call: OSError, subprocess.TimeoutExpired if timeout
+subprocess.{getoutput,getstatusoutput}: -
+subprocess.Popen: OSError
+subprocess.Popen.{communicate,wait}: subprocess.TimeoutExpired if timeout
+subprocess.Popen.{poll,kill,terminate,send_signal,__enter__,__exit__}: -
+subprocess.CompletedProcess.check_returncode: subprocess.CalledProcessError
+subprocess.run -> subprocess.CompletedProcess
+
+sys.exit: -
+signal.signal: ValueError?, OSError
+time.{sleep,time,monotonic,perf_counter,process_time,time_ns,monotonic_ns}: -
+time.strptime: ValueError! unless literal
+
+
+# parsing what came from outside
+
+json.{loads,load}: json.JSONDecodeError
+json.{dumps,dump}: TypeError, ValueError?
+json.JSONDecoder.{decode,raw_decode}: json.JSONDecodeError
+tomllib.{loads,load}: tomllib.TOMLDecodeError
+
+ast.parse: SyntaxError!, ValueError?
+ast.literal_eval: SyntaxError!, ValueError!
+
+# a pattern written in the source is checked the first time it runs, and then it's right for ever
+re.{compile,search,match,fullmatch,sub,subn,split,findall,finditer}: re.PatternError? unless literal
+re.{escape,purge}: -
+re.Pattern.{search,match,fullmatch,sub,subn,split,findall,finditer}: -
+re.compile -> re.Pattern
+
+datetime.datetime.{strptime,fromisoformat}: ValueError! unless literal
+datetime.{date,time}.fromisoformat: ValueError! unless literal
+datetime.datetime.{now,utcnow,today,fromtimestamp,isoformat,strftime,timestamp,astimezone,replace,date,time}: -
+datetime.datetime.{now,utcnow,today,strptime,fromisoformat,fromtimestamp} -> datetime.datetime
+
+uuid.UUID: ValueError! unless literal
+ipaddress.{ip_address,ip_network,ip_interface}: ValueError! unless literal
+decimal.Decimal: decimal.InvalidOperation unless literal unless numeric
+fractions.Fraction: ValueError? unless literal unless numeric
+base64.{b64decode,b32decode,b16decode,a85decode,b85decode,urlsafe_b64decode,standard_b64decode}: binascii.Error
+binascii.{unhexlify,a2b_hex,a2b_base64}: binascii.Error
+struct.{unpack,unpack_from,iter_unpack}: struct.error
+struct.{pack,pack_into,calcsize}: struct.error?
+shlex.split: ValueError!
+codecs.{decode,open}: UnicodeDecodeError, LookupError?
+urllib.parse.{urlparse,urlsplit}: ValueError?
+urllib.parse.{quote,quote_plus,unquote,unquote_plus,urlencode,urljoin,parse_qs,parse_qsl,urlunsplit,urlunparse}: -
+email.message_from_string: -
+csv.{reader,writer,DictReader,DictWriter}: -
+configparser.ConfigParser.read: configparser.Error
+configparser.ConfigParser.{get,getint,getfloat,getboolean}: configparser.Error, ValueError?
+zipfile.ZipFile: zipfile.BadZipFile, OSError
+zipfile.ZipFile.{read,open,extract,extractall}: zipfile.BadZipFile, OSError, KeyError?
+zipfile.ZipFile.{namelist,infolist,close,__enter__,__exit__}: -
+tarfile.open: tarfile.TarError, OSError
+gzip.open: OSError
+gzip.{compress}: -
+gzip.decompress: gzip.BadGzipFile, zlib.error, EOFError
+zlib.decompress: zlib.error
+pickle.{load,loads}: pickle.UnpicklingError, EOFError
+importlib.import_module: ImportError!
+importlib.metadata.{version,distribution,metadata}: importlib.PackageNotFoundError
+importlib.resources.files: ModuleNotFoundError?
+
+
+# the network
+
+urllib.request.urlopen: urllib.URLError, TimeoutError
+urllib.request.urlretrieve: urllib.URLError, OSError
+urllib.request.Request: ValueError?
+socket.socket: OSError
+socket.{create_connection,create_server,getaddrinfo,gethostbyname,socketpair}: OSError
+socket.socket.{connect,bind,listen,accept,send,sendall,sendto,recv,recvfrom,recv_into,shutdown,setsockopt}: OSError
+socket.socket.{close,fileno,settimeout,setblocking,getsockname,__enter__,__exit__}: -
+ssl.create_default_context: ssl.SSLError
+ssl.SSLContext.{wrap_socket,load_cert_chain,load_verify_locations}: ssl.SSLError, OSError
+http.client.{HTTPConnection,HTTPSConnection}: -
+http.client.HTTPConnection.{request,connect,getresponse,send}: OSError, http.HTTPException
+http.client.HTTPSConnection.{request,connect,getresponse,send}: OSError, http.HTTPException
+http.client.HTTPResponse.read: OSError, http.HTTPException
+smtplib.SMTP: OSError, smtplib.SMTPException
+smtplib.SMTP.{login,sendmail,send_message,starttls,ehlo,helo}: OSError, smtplib.SMTPException
+sqlite3.connect: sqlite3.Error
+sqlite3.connect -> sqlite3.Connection
+sqlite3.Connection.{execute,executemany,executescript,commit,rollback,backup,cursor}: sqlite3.Error
+sqlite3.Connection.{close,__enter__,__exit__}: -
+sqlite3.Connection.{execute,executemany,cursor} -> sqlite3.Cursor
+sqlite3.Cursor.{execute,executemany,executescript,fetchone,fetchmany,fetchall}: sqlite3.Error
+
+
+# waiting
+
+queue.Queue.get: queue.Empty if timeout
+queue.Queue.put: queue.Full if timeout
+queue.Queue.get_nowait: queue.Empty
+queue.Queue.put_nowait: queue.Full
+queue.Queue.{qsize,empty,full,task_done,join}: -
+asyncio.{wait_for,timeout}: TimeoutError
+asyncio.{run,sleep,gather,create_task,get_event_loop,get_running_loop,new_event_loop,to_thread}: -
+threading.{Thread,Lock,RLock,Event,Condition,Semaphore,Timer,local}: -
+threading.Thread.{start,join,is_alive}: -
+concurrent.futures.Future.result: TimeoutError if timeout, concurrent.CancelledError?
+
+# these call the functions they're handed there and then, so a handler around them
+# is a handler around those. anything else is taken to keep the function for later
+calls map filter sorted min max sum any all list tuple set dict next iter enumerate
+calls functools.reduce itertools.starmap itertools.groupby itertools.takewhile itertools.dropwhile
+calls itertools.filterfalse itertools.accumulate asyncio.run asyncio.gather contextlib.closing
+
+
+# the standard library's own plumbing, which reads as raising more than it does
+
+copy.{copy,deepcopy}: -
+dataclasses.{dataclass,field,asdict,astuple,replace,fields,is_dataclass}: -
+logging.{getLogger,basicConfig,debug,info,warning,error,exception,critical,log}: -
+logging.Logger.{debug,info,warning,error,exception,critical,log,setLevel,addHandler,isEnabledFor}: -
+argparse.ArgumentParser: -
+argparse.ArgumentParser.{add_argument,add_subparsers,add_argument_group,add_mutually_exclusive_group}: -
+argparse.ArgumentParser.{parse_args,parse_known_args,print_help,print_usage,error,exit,set_defaults}: -
+functools.{wraps,lru_cache,cache,cached_property,reduce,total_ordering,singledispatch}: -
+contextlib.{contextmanager,asynccontextmanager,suppress,closing,ExitStack,redirect_stdout,redirect_stderr,nullcontext}: -
+textwrap.{dedent,indent,fill,wrap,shorten}: -
+traceback.{print_exc,format_exc,print_exception,format_exception,print_stack,format_stack}: -
+hashlib.{sha256,sha1,md5,sha512,blake2b,new,file_digest}: -
+hmac.{new,compare_digest,digest}: -
+secrets.{token_bytes,token_hex,token_urlsafe,choice,randbelow,compare_digest}: -
+typing.{cast,get_type_hints,get_origin,get_args,NamedTuple,TypedDict,overload,final}: -
+enum.{Enum,IntEnum,StrEnum,Flag,auto,unique}: -
+collections.{namedtuple,defaultdict,OrderedDict,Counter,deque,ChainMap}: -
+itertools.{chain,islice,groupby,product,permutations,combinations,count,cycle,repeat,zip_longest,starmap}: -
+string.Template.substitute: KeyError?, ValueError?
+warnings.{warn,simplefilter,filterwarnings,catch_warnings}: -
+platform.{system,machine,node,release,python_version,platform}: -
+mimetypes.{guess_type,guess_extension,guess_file_type}: -
+locale.setlocale: locale.Error
+gettext.translation: OSError
+
+
+# packages that are better told than read
+
+requests.{get,post,put,patch,delete,head,options,request}: requests.RequestException
+requests.Session.{get,post,put,patch,delete,head,options,request,send}: requests.RequestException
+requests.{get,post,put,patch,delete,head,options,request} -> requests.Response
+requests.Session.{get,post,put,patch,delete,head,options,request,send} -> requests.Response
+requests.{Session,session}: -
+requests.session -> requests.Session
+requests.Response.raise_for_status: requests.HTTPError
+requests.Response.json: requests.JSONDecodeError
+class requests.RequestException(OSError)
+class requests.HTTPError(requests.RequestException)
+class requests.ConnectionError(requests.RequestException)
+class requests.Timeout(requests.RequestException)
+class requests.ConnectTimeout(requests.ConnectionError, requests.Timeout)
+class requests.ReadTimeout(requests.Timeout)
+class requests.TooManyRedirects(requests.RequestException)
+class requests.InvalidJSONError(requests.RequestException)
+class requests.JSONDecodeError(requests.InvalidJSONError, json.JSONDecodeError)
+
+httpx.{get,post,put,patch,delete,head,options,request,stream}: httpx.HTTPError
+httpx.Client.{get,post,put,patch,delete,head,options,request,send,stream}: httpx.HTTPError
+httpx.AsyncClient.{get,post,put,patch,delete,head,options,request,send,stream}: httpx.HTTPError
+httpx.{get,post,put,patch,delete,head,options,request} -> httpx.Response
+httpx.Client.{get,post,put,patch,delete,head,options,request,send} -> httpx.Response
+httpx.AsyncClient.{get,post,put,patch,delete,head,options,request,send} -> httpx.Response
+httpx.{Client,AsyncClient}: -
+httpx.Response.raise_for_status: httpx.HTTPStatusError
+httpx.Response.json: json.JSONDecodeError
+class httpx.HTTPStatusError(httpx.HTTPError)
+class httpx.RequestError(httpx.HTTPError)
+class httpx.TransportError(httpx.RequestError)
+class httpx.TimeoutException(httpx.TransportError)
+class httpx.ConnectError(httpx.TransportError)
+
+
+# exceptions a framework catches by itself, so they may escape
+
+allow fastapi.HTTPException starlette.HTTPException fastapi.RequestValidationError fastapi.WebSocketDisconnect
+allow starlette.WebSocketDisconnect click.ClickException click.Abort click.Exit typer.Exit typer.Abort
+allow django.Http404 django.PermissionDenied django.SuspiciousOperation flask.HTTPException werkzeug.HTTPException

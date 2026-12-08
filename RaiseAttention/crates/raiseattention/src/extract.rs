@@ -1,0 +1,820 @@
+//! python source to skeleton
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+use ruff_python_ast::visitor::{self, Visitor};
+use ruff_python_ast::token::TokenKind;
+use ruff_python_ast::{self as ast, Number, Operator, Stmt};
+use ruff_python_parser::{Mode, ParseOptions, parse_unchecked};
+use ruff_text_size::{Ranged, TextRange};
+
+use crate::docstring;
+use crate::ir::{Args, Bind, Class, Expr, FnKind, Func, Handler, Ignore, Import, Module, Node, Raised, Truth};
+use crate::know::Level;
+
+/// boil a file's source down to its skeleton
+///
+/// a file with syntax errors still gives one, of whatever the parser recovered
+pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u8) -> Module {
+    let is_package = path.file_stem().is_some_and(|stem| stem == "__init__");
+    let parsed = parse_unchecked(&source, ParseOptions::from(Mode::Module));
+
+    let mut walker = Walker {
+        module: name,
+        is_package,
+        funcs: vec![func("<module>", "<module>", TextRange::default(), None, None)],
+        classes: Vec::new(),
+        handled: Vec::new(),
+        current: 0,
+        class: None,
+        caught: Vec::new(),
+        statement: TextRange::default(),
+    };
+
+    if let ast::Mod::Module(tree) = parsed.syntax() {
+        let mut body = Vec::new();
+        walker.statements(&tree.body, &mut body);
+        walker.funcs[0].body = body;
+    }
+
+    let mut lines = vec![0];
+    lines.extend(source.match_indices('\n').map(|(offset, _)| offset as u32 + 1));
+
+    let mut module = Module {
+        name: name.into(),
+        path: path.into(),
+        is_package,
+        external,
+        depth,
+        source: String::new(),
+        lines,
+        funcs: walker.funcs,
+        classes: walker.classes,
+        ignores: BTreeMap::new(),
+        level: None,
+        handled: walker.handled,
+    };
+
+    for token in parsed.tokens().iter().filter(|token| token.kind() == TokenKind::Comment) {
+        comment(&mut module, &source[token.range()], token.range());
+    }
+
+    module.source = source;
+    module
+}
+
+/// read a `# ra: ...` or `# raiseattention: ...` comment, in any case
+fn comment(module: &mut Module, text: &str, at: TextRange) {
+    let text = text.trim_start_matches('#').trim();
+    let lower = text.to_lowercase();
+
+    // lowercasing ascii keeps every offset where it was, so the classes keep their case
+    let Some(prefix) = ["raiseattention:", "ra:"].into_iter().find(|prefix| lower.starts_with(prefix)) else {
+        return;
+    };
+    let directive = text[prefix.len()..].trim();
+    let lower = directive.to_lowercase();
+
+    if let Some(level) = Level::parse(&lower) {
+        module.level = Some(level);
+    } else if lower.starts_with("ignore") {
+        let rest = &directive["ignore".len()..];
+
+        let mut ignore = Ignore { at, ..Ignore::default() };
+        match rest.trim().strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+            Some((classes, _)) => ignore.classes = classes.split(',').map(|class| class.trim().into()).collect(),
+            None => ignore.bare = true,
+        }
+
+        module.ignores.insert(module.line(at.start().to_u32()), ignore);
+    }
+}
+
+fn func(name: &str, qualname: &str, def: TextRange, class: Option<u32>, parent: Option<u32>) -> Func {
+    Func {
+        name: name.into(),
+        qualname: qualname.into(),
+        def,
+        class,
+        parent,
+        kind: FnKind::Plain,
+        returns: None,
+        declared: Vec::new(),
+        locals: HashMap::new(),
+        body: Vec::new(),
+    }
+}
+
+struct Walker<'a> {
+    module: &'a str,
+    is_package: bool,
+    funcs: Vec<Func>,
+    classes: Vec<Class>,
+    handled: Vec<Expr>,
+    /// the function whose body is being walked
+    current: u32,
+    /// the class whose body is being walked, if we're directly in one
+    class: Option<u32>,
+    /// the names enclosing handlers bound their exceptions to
+    caught: Vec<String>,
+    statement: TextRange,
+}
+
+impl Walker<'_> {
+    fn bind(&mut self, name: &str, bind: Bind) {
+        // a name in a class body is an attribute, not a variable its methods can see
+        match self.class {
+            Some(class) => {
+                let attrs = &mut self.classes[class as usize].attrs;
+                attrs.entry(name.into()).or_default().push((self.current, bind));
+            }
+            None => self.funcs[self.current as usize].locals.entry(name.into()).or_default().push(bind),
+        }
+    }
+
+    /// bind every name in an assignment target to nothing we can follow
+    fn bind_opaque(&mut self, target: &ast::Expr) {
+        match target {
+            ast::Expr::Name(name) => self.bind(&name.id, Bind::Opaque),
+            ast::Expr::Tuple(tuple) => tuple.elts.iter().for_each(|element| self.bind_opaque(element)),
+            ast::Expr::List(list) => list.elts.iter().for_each(|element| self.bind_opaque(element)),
+            ast::Expr::Starred(starred) => self.bind_opaque(&starred.value),
+            _ => {}
+        }
+    }
+
+    /// bind an assignment's target to its value, or to its annotation if it has one
+    fn assign(&mut self, target: &ast::Expr, bind: Bind) {
+        match target {
+            ast::Expr::Name(name) => self.bind(&name.id, bind),
+
+            // self.x = value, in a method
+            ast::Expr::Attribute(attribute) => {
+                let class = self.funcs[self.current as usize].class;
+                let on_self = matches!(attribute.value.as_ref(), ast::Expr::Name(name) if name.id.as_str() == "self");
+
+                if let (Some(class), true) = (class, on_self) {
+                    let attrs = &mut self.classes[class as usize].attrs;
+                    attrs.entry(attribute.attr.id.to_string()).or_default().push((self.current, bind));
+                }
+            }
+
+            _ => self.bind_opaque(target),
+        }
+    }
+
+    fn expression(&mut self, expression: &ast::Expr, out: &mut Vec<Node>) {
+        Expressions { walker: self, out }.visit_expr(expression);
+    }
+
+    fn statements(&mut self, body: &[Stmt], out: &mut Vec<Node>) {
+        for statement in body {
+            self.statement(statement, out);
+        }
+    }
+
+    fn statement(&mut self, statement: &Stmt, out: &mut Vec<Node>) {
+        self.statement = statement.range();
+
+        match statement {
+            Stmt::FunctionDef(def) => self.function(def, out),
+            Stmt::ClassDef(def) => self.class(def, out),
+
+            Stmt::Assign(assign) => {
+                self.expression(&assign.value, out);
+
+                for target in &assign.targets {
+                    self.expression_targets(target, out);
+                    self.assign(target, Bind::Value(lower(&assign.value)));
+                }
+            }
+
+            Stmt::AnnAssign(assign) => {
+                if let Some(value) = &assign.value {
+                    self.expression(value, out);
+                }
+                self.assign(&assign.target, Bind::Annot(annotation(&assign.annotation)));
+            }
+
+            Stmt::AugAssign(assign) => {
+                self.expression(&assign.target, out);
+                self.expression(&assign.value, out);
+            }
+
+            Stmt::For(stmt) => {
+                self.statement = stmt.iter.range();
+                self.expression(&stmt.iter, out);
+                self.bind_opaque(&stmt.target);
+                self.statements(&stmt.body, out);
+                self.statements(&stmt.orelse, out);
+            }
+
+            Stmt::While(stmt) => {
+                self.statement = stmt.test.range();
+                self.expression(&stmt.test, out);
+                self.statements(&stmt.body, out);
+                self.statements(&stmt.orelse, out);
+            }
+
+            Stmt::If(stmt) => {
+                self.statement = stmt.test.range();
+                self.expression(&stmt.test, out);
+                self.statements(&stmt.body, out);
+
+                for clause in &stmt.elif_else_clauses {
+                    if let Some(test) = &clause.test {
+                        self.statement = test.range();
+                        self.expression(test, out);
+                    }
+                    self.statements(&clause.body, out);
+                }
+            }
+
+            Stmt::Match(stmt) => {
+                self.statement = stmt.subject.range();
+                self.expression(&stmt.subject, out);
+
+                for case in &stmt.cases {
+                    if let Some(guard) = &case.guard {
+                        self.expression(guard, out);
+                    }
+                    self.statements(&case.body, out);
+                }
+            }
+
+            Stmt::With(stmt) => self.with(stmt, out),
+            Stmt::Try(stmt) => self.attempt(stmt, out),
+            Stmt::Raise(stmt) => self.raise(stmt, out),
+
+            Stmt::Import(import) => {
+                for alias in &import.names {
+                    let module = alias.name.id.as_str();
+
+                    // `import a.b` binds a, `import a.b as c` binds c to a.b
+                    match &alias.asname {
+                        Some(name) => self.bind(&name.id, Bind::Import(Import { module: module.into(), name: None })),
+                        None => {
+                            let root = module.split('.').next().unwrap_or(module);
+                            self.bind(root, Bind::Import(Import { module: root.into(), name: None }));
+                        }
+                    }
+                }
+            }
+
+            Stmt::ImportFrom(import) => {
+                let module = self.absolute(import.module.as_ref().map(|module| module.id.as_str()), import.level);
+
+                for alias in &import.names {
+                    let name = alias.asname.as_ref().unwrap_or(&alias.name).id.as_str();
+                    let import = Import { module: module.clone(), name: Some(alias.name.id.to_string()) };
+
+                    self.bind(name, Bind::Import(import));
+                }
+            }
+
+            Stmt::Return(stmt) => {
+                if let Some(value) = &stmt.value {
+                    self.expression(value, out);
+                }
+            }
+
+            Stmt::Expr(stmt) => self.expression(&stmt.value, out),
+            Stmt::Assert(stmt) => self.expression(&stmt.test, out),
+
+            Stmt::Delete(stmt) => {
+                for target in &stmt.targets {
+                    self.expression(target, out);
+                }
+            }
+
+            _ => {}
+        }
+    }
+
+    /// walk the parts of an assignment target that run code: `a[f()] = 1`, `g().x = 1`
+    fn expression_targets(&mut self, target: &ast::Expr, out: &mut Vec<Node>) {
+        match target {
+            ast::Expr::Subscript(subscript) => {
+                self.expression(&subscript.value, out);
+                self.expression(&subscript.slice, out);
+            }
+            ast::Expr::Attribute(attribute) => self.expression(&attribute.value, out),
+            ast::Expr::Tuple(tuple) => tuple.elts.iter().for_each(|element| self.expression_targets(element, out)),
+            _ => {}
+        }
+    }
+
+    /// the absolute name of a `from ... import` module, relative or not
+    fn absolute(&self, module: Option<&str>, level: u32) -> String {
+        if level == 0 {
+            return module.unwrap_or("").into();
+        }
+
+        // one dot is the module's own package, and each further dot is a package up
+        let mut package: Vec<&str> = self.module.split('.').collect();
+        if !self.is_package {
+            package.pop();
+        }
+        package.truncate(package.len().saturating_sub(level as usize - 1));
+        package.extend(module);
+
+        package.join(".")
+    }
+
+    fn function(&mut self, def: &ast::StmtFunctionDef, out: &mut Vec<Node>) {
+        let mut kind = FnKind::Plain;
+
+        // decorators and defaults run where the function is defined
+        for decorator in &def.decorator_list {
+            self.statement = decorator.range();
+            self.expression(&decorator.expression, out);
+
+            let lowered = lower(&decorator.expression);
+            match lowered.last() {
+                Some("property" | "cached_property" | "setter" | "getter" | "deleter") => kind = FnKind::Property,
+                Some("staticmethod") => kind = FnKind::Static,
+                Some("classmethod") => kind = FnKind::ClassMethod,
+
+                // @app.exception_handler(SomeError): the framework catches SomeError for everyone
+                Some("exception_handler") => {
+                    if let ast::Expr::Call(call) = &decorator.expression {
+                        self.handled.extend(call.arguments.args.iter().map(lower));
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        self.statement = def.parameters.range();
+        let parameters = &def.parameters;
+        let every = parameters.posonlyargs.iter().chain(&parameters.args).chain(&parameters.kwonlyargs);
+        for parameter in every.clone() {
+            if let Some(default) = &parameter.default {
+                self.expression(default, out);
+            }
+        }
+
+        let index = self.funcs.len() as u32;
+        let name = def.name.id.as_str();
+
+        let qualname = match self.class {
+            Some(class) => format!("{}.{name}", self.classes[class as usize].name),
+            None => name.to_string(),
+        };
+
+        let mut function = func(name, &qualname, def.name.range(), self.class, Some(self.current));
+        function.kind = kind;
+        function.returns = def.returns.as_deref().map(annotation);
+
+        if let Some(Stmt::Expr(first)) = def.body.first()
+            && let ast::Expr::StringLiteral(string) = first.value.as_ref()
+        {
+            function.declared = docstring::declared(string.value.to_str());
+        }
+
+        for (position, parameter) in every.enumerate() {
+            let parameter = &parameter.parameter;
+
+            let bind = match (&parameter.annotation, self.class, position, kind) {
+                (_, Some(class), 0, FnKind::Plain | FnKind::Property) => Bind::SelfOf(class),
+                (_, Some(class), 0, FnKind::ClassMethod) => Bind::ClsOf(class),
+                (Some(annotated), ..) => Bind::Annot(annotation(annotated)),
+                _ => Bind::Opaque,
+            };
+
+            function.locals.insert(parameter.name.id.to_string(), vec![bind]);
+        }
+        for parameter in parameters.vararg.iter().chain(&parameters.kwarg) {
+            function.locals.insert(parameter.name.id.to_string(), vec![Bind::Opaque]);
+        }
+
+        self.funcs.push(function);
+        match self.class {
+            Some(class) => {
+                // a property's setter shares its name, and the getter is the one that's read
+                let methods = &mut self.classes[class as usize].methods;
+                if !(kind == FnKind::Property && methods.contains_key(name)) {
+                    methods.insert(name.into(), index);
+                }
+            }
+            None => self.bind(name, Bind::Func(index)),
+        }
+
+        // the body is its own scope, with no class and no handlers around it
+        let outer = (self.current, self.class.take(), std::mem::take(&mut self.caught));
+        self.current = index;
+
+        let mut body = Vec::new();
+        self.statements(&def.body, &mut body);
+        self.funcs[index as usize].body = body;
+
+        (self.current, self.class, self.caught) = outer;
+    }
+
+    fn class(&mut self, def: &ast::StmtClassDef, out: &mut Vec<Node>) {
+        self.statement = def.name.range();
+        for decorator in &def.decorator_list {
+            self.expression(&decorator.expression, out);
+        }
+
+        let mut bases = Vec::new();
+        if let Some(arguments) = &def.arguments {
+            for base in &arguments.args {
+                self.expression(base, out);
+                bases.push(lower(base));
+            }
+        }
+
+        let index = self.classes.len() as u32;
+        self.classes.push(Class {
+            name: def.name.id.to_string(),
+            bases,
+            methods: HashMap::new(),
+            attrs: HashMap::new(),
+            scope: self.current,
+        });
+        self.bind(&def.name.id, Bind::Class(index));
+
+        // statements in a class body run when the class is defined, in the enclosing function
+        let outer = self.class.replace(index);
+        self.statements(&def.body, out);
+        self.class = outer;
+    }
+
+    fn with(&mut self, stmt: &ast::StmtWith, out: &mut Vec<Node>) {
+        let mut suppressed = None;
+
+        for item in &stmt.items {
+            self.statement = item.context_expr.range();
+            self.expression(&item.context_expr, out);
+            let manager = lower(&item.context_expr);
+
+            if let ast::Expr::Call(call) = &item.context_expr
+                && lower(&call.func).last() == Some("suppress")
+            {
+                suppressed = Some(call.arguments.args.iter().map(lower).collect());
+            } else if manager != Expr::Unknown {
+                for method in ["__enter__", "__exit__"] {
+                    out.push(Node::Call {
+                        callee: Expr::Attr(Box::new(manager.clone()), method.into()),
+                        args: Args::default(),
+                        at: item.context_expr.range(),
+                        statement: item.context_expr.range(),
+                        implicit: true,
+                        callbacks: Vec::new(),
+                    });
+                }
+            }
+
+            match item.optional_vars.as_deref() {
+                Some(ast::Expr::Name(name)) => self.bind(&name.id, Bind::Enter(manager)),
+                Some(target) => self.bind_opaque(target),
+                None => {}
+            }
+        }
+
+        match suppressed {
+            Some(classes) => {
+                let mut body = Vec::new();
+                self.statements(&stmt.body, &mut body);
+                out.push(Node::Suppress { classes, body });
+            }
+            None => self.statements(&stmt.body, out),
+        }
+    }
+
+    fn attempt(&mut self, stmt: &ast::StmtTry, out: &mut Vec<Node>) {
+        let mut body = Vec::new();
+        self.statements(&stmt.body, &mut body);
+
+        let mut handlers = Vec::new();
+        for ast::ExceptHandler::ExceptHandler(handler) in &stmt.handlers {
+            let classes = handler.type_.as_deref().map(|classes| match classes {
+                ast::Expr::Tuple(tuple) => tuple.elts.iter().map(lower).collect(),
+                class => vec![lower(class)],
+            });
+
+            if let Some(name) = &handler.name {
+                self.bind(&name.id, Bind::Opaque);
+                self.caught.push(name.id.to_string());
+            }
+
+            let mut handled = Vec::new();
+            self.statements(&handler.body, &mut handled);
+            handlers.push(Handler { classes, body: handled });
+
+            if handler.name.is_some() {
+                self.caught.pop();
+            }
+        }
+
+        let (mut orelse, mut finally) = (Vec::new(), Vec::new());
+        self.statements(&stmt.orelse, &mut orelse);
+        self.statements(&stmt.finalbody, &mut finally);
+
+        out.push(Node::Try { body, handlers, orelse, finally });
+    }
+
+    fn raise(&mut self, stmt: &ast::StmtRaise, out: &mut Vec<Node>) {
+        let statement = stmt.range();
+
+        let what = match stmt.exc.as_deref() {
+            None => Raised::Again,
+            Some(ast::Expr::Name(name)) if self.caught.iter().any(|caught| caught == name.id.as_str()) => Raised::Again,
+            Some(raised) => {
+                self.expression(raised, out);
+
+                // raise X(...) raises an X, the same as raise X
+                match lower(raised) {
+                    Expr::Call(class) => Raised::Class(*class),
+                    class => Raised::Class(class),
+                }
+            }
+        };
+
+        if let Some(cause) = &stmt.cause {
+            self.expression(cause, out);
+        }
+
+        // underline the raise and what it raises, not a message that runs on for lines
+        let at = stmt.exc.as_deref().map_or(statement, |raised| match raised {
+            ast::Expr::Call(call) => TextRange::new(statement.start(), call.func.end()),
+            raised => TextRange::new(statement.start(), raised.end()),
+        });
+
+        out.push(Node::Raise { what, at, statement: self.statement });
+    }
+}
+
+/// finds the calls and attribute reads in an expression
+struct Expressions<'w, 'a> {
+    walker: &'w mut Walker<'a>,
+    out: &'w mut Vec<Node>,
+}
+
+impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
+    fn visit_expr(&mut self, expression: &'ast ast::Expr) {
+        let statement = self.walker.statement;
+
+        match expression {
+            ast::Expr::Call(call) => {
+                // the callee's own attribute isn't a read, but what it hangs off may be
+                match call.func.as_ref() {
+                    ast::Expr::Attribute(attribute) => self.visit_expr(&attribute.value),
+                    callee => self.visit_expr(callee),
+                }
+                visitor::walk_arguments(self, &call.arguments);
+
+                let values = call.arguments.args.iter().chain(call.arguments.keywords.iter().map(|keyword| &keyword.value));
+                let callbacks = values.clone().map(lower).filter(|value| matches!(value, Expr::Name(_) | Expr::Attr(..)));
+
+                self.out.push(Node::Call {
+                    callee: lower(&call.func),
+                    args: arguments(&call.arguments),
+                    at: call.func.range(),
+                    statement,
+                    implicit: false,
+                    callbacks: callbacks.collect(),
+                });
+
+                // app.add_exception_handler(SomeError, handler)
+                if lower(&call.func).last() == Some("add_exception_handler")
+                    && let Some(class) = call.arguments.args.first()
+                {
+                    self.walker.handled.push(lower(class));
+                }
+            }
+
+            ast::Expr::Attribute(attribute) => {
+                self.visit_expr(&attribute.value);
+
+                if attribute.ctx.is_load() {
+                    self.out.push(Node::Access { expr: lower(expression), at: attribute.attr.range(), statement });
+                }
+            }
+
+            // x[key] calls x.__getitem__, which only matters when we know what x is
+            ast::Expr::Subscript(subscript) => {
+                visitor::walk_expr(self, expression);
+
+                let value = lower(&subscript.value);
+                if subscript.ctx.is_load() && value != Expr::Unknown {
+                    self.out.push(Node::Call {
+                        callee: Expr::Attr(Box::new(value), "__getitem__".into()),
+                        args: Args { positional: 1, ..Args::default() },
+                        at: subscript.range(),
+                        statement,
+                        implicit: true,
+                        callbacks: Vec::new(),
+                    });
+                }
+            }
+
+            ast::Expr::Named(named) => {
+                self.visit_expr(&named.value);
+                self.walker.assign(&named.target, Bind::Value(lower(&named.value)));
+            }
+
+            _ => visitor::walk_expr(self, expression),
+        }
+    }
+
+    fn visit_comprehension(&mut self, comprehension: &'ast ast::Comprehension) {
+        self.walker.bind_opaque(&comprehension.target);
+        visitor::walk_comprehension(self, comprehension);
+    }
+}
+
+/// an expression as name resolution sees it
+fn lower(expression: &ast::Expr) -> Expr {
+    match expression {
+        ast::Expr::Name(name) => Expr::Name(name.id.to_string()),
+        ast::Expr::Attribute(attribute) => Expr::Attr(Box::new(lower(&attribute.value)), attribute.attr.id.to_string()),
+        ast::Expr::Call(call) => Expr::Call(Box::new(lower(&call.func))),
+        ast::Expr::Await(awaited) => lower(&awaited.value),
+        ast::Expr::Named(named) => lower(&named.value),
+        ast::Expr::Tuple(tuple) => Expr::Tuple(tuple.elts.iter().map(lower).collect()),
+        _ => Expr::Unknown,
+    }
+}
+
+/// the class an annotation says a value is an instance of
+fn annotation(expression: &ast::Expr) -> Expr {
+    match expression {
+        ast::Expr::Name(_) | ast::Expr::Attribute(_) => lower(expression),
+
+        // "Forward", "module.Forward" and "Forward | None"
+        ast::Expr::StringLiteral(string) => {
+            let text = string.value.to_str();
+            let text = text.split('|').map(str::trim).find(|part| *part != "None").unwrap_or("");
+
+            let identifier = |name: &str| !name.is_empty() && name.chars().all(|character| character.is_alphanumeric() || character == '_');
+            if !text.split('.').all(identifier) {
+                return Expr::Unknown;
+            }
+
+            let mut names = text.split('.');
+            let first = names.next().unwrap_or("");
+            names.fold(Expr::Name(first.into()), |base, name| Expr::Attr(Box::new(base), name.into()))
+        }
+
+        // X | None
+        ast::Expr::BinOp(binary) if binary.op == Operator::BitOr => match (annotation(&binary.left), annotation(&binary.right)) {
+            (Expr::Unknown, right) => right,
+            (left, _) => left,
+        },
+
+        // Optional[X], Annotated[X, ...], Final[X], ClassVar[X]
+        ast::Expr::Subscript(subscript) => match lower(&subscript.value).last() {
+            Some("Optional" | "Final" | "ClassVar" | "Required" | "NotRequired") => annotation(&subscript.slice),
+            Some("Annotated") => match subscript.slice.as_ref() {
+                ast::Expr::Tuple(tuple) => tuple.elts.first().map_or(Expr::Unknown, annotation),
+                _ => Expr::Unknown,
+            },
+            _ => Expr::Unknown,
+        },
+
+        _ => Expr::Unknown,
+    }
+}
+
+fn arguments(arguments: &ast::Arguments) -> Args {
+    let positional = arguments.args.iter().filter(|argument| !argument.is_starred_expr()).count();
+    let keywords = arguments.keywords.iter().filter_map(|keyword| {
+        let truth = match &keyword.value {
+            ast::Expr::BooleanLiteral(boolean) if boolean.value => Truth::True,
+            ast::Expr::BooleanLiteral(_) | ast::Expr::NoneLiteral(_) => Truth::False,
+            ast::Expr::NumberLiteral(number) => match &number.value {
+                Number::Int(int) if int.as_u8() == Some(0) => Truth::False,
+                _ => Truth::True,
+            },
+            ast::Expr::StringLiteral(string) if !string.value.is_empty() => Truth::True,
+            _ => Truth::Unknown,
+        };
+
+        Some((keyword.arg.as_ref()?.id.to_string(), truth))
+    });
+
+    Args {
+        positional: positional.min(255) as u8,
+        keywords: keywords.collect(),
+        literal: arguments.args.first().is_none_or(constant),
+        numeric: arguments.args.first().is_some_and(numeric),
+        outside: arguments.args.first().is_some_and(outside),
+    }
+}
+
+/// a constant written out in the source
+fn literal(expression: &ast::Expr) -> bool {
+    match expression {
+        ast::Expr::StringLiteral(_)
+        | ast::Expr::BytesLiteral(_)
+        | ast::Expr::NumberLiteral(_)
+        | ast::Expr::BooleanLiteral(_)
+        | ast::Expr::NoneLiteral(_)
+        | ast::Expr::EllipsisLiteral(_) => true,
+        ast::Expr::UnaryOp(unary) => literal(&unary.operand),
+        ast::Expr::Tuple(tuple) => tuple.elts.iter().all(literal),
+        ast::Expr::List(list) => list.elts.iter().all(literal),
+        _ => false,
+    }
+}
+
+/// a literal, or a name that says it's a constant: `PATTERN`, `re.VERBOSE`
+fn constant(expression: &ast::Expr) -> bool {
+    let shouts = |name: &str| name.chars().any(char::is_alphabetic) && !name.chars().any(char::is_lowercase);
+
+    match expression {
+        ast::Expr::Name(name) => shouts(&name.id),
+        ast::Expr::Attribute(attribute) => shouts(&attribute.attr.id),
+        expression => literal(expression),
+    }
+}
+
+/// an expression that reads what the world handed the program: `input()`, `sys.argv[1]`, `os.environ["X"]`
+fn outside(expression: &ast::Expr) -> bool {
+    const OUTSIDE: &[&str] = &["input", "argv", "environ", "getenv", "stdin", "readline", "readlines", "read_text"];
+
+    struct Names(bool);
+    impl<'ast> Visitor<'ast> for Names {
+        fn visit_expr(&mut self, expression: &'ast ast::Expr) {
+            self.0 |= match expression {
+                ast::Expr::Name(name) => OUTSIDE.contains(&name.id.as_str()),
+                ast::Expr::Attribute(attribute) => OUTSIDE.contains(&attribute.attr.id.as_str()),
+                _ => false,
+            };
+            visitor::walk_expr(self, expression);
+        }
+    }
+
+    let mut names = Names(false);
+    names.visit_expr(expression);
+    names.0
+}
+
+/// an expression that's provably a number, so `int()` of it can't fail to parse
+fn numeric(expression: &ast::Expr) -> bool {
+    const NUMBERS: &[&str] = &["len", "round", "abs", "int", "float", "sum", "ord", "floor", "ceil", "time", "monotonic", "perf_counter"];
+
+    match expression {
+        ast::Expr::NumberLiteral(_) | ast::Expr::BooleanLiteral(_) => true,
+        ast::Expr::UnaryOp(unary) => numeric(&unary.operand),
+        ast::Expr::BinOp(binary) => match binary.op {
+            Operator::Sub | Operator::Div | Operator::FloorDiv | Operator::Pow => true,
+            _ => numeric(&binary.left) || numeric(&binary.right),
+        },
+        ast::Expr::Call(call) => lower(&call.func).last().is_some_and(|name| NUMBERS.contains(&name)),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn module(source: &str) -> Module {
+        extract("package.module", Path::new("package/module.py"), source.into(), false, 0)
+    }
+
+    #[test]
+    fn functions_classes_and_scopes() {
+        let module = module(
+            "import os.path\n\
+             from . import sibling\n\
+             from ..other import thing as renamed\n\
+             class Store:\n\
+             \x20   limit: int = 3\n\
+             \x20   def __init__(self, path: Path):\n\
+             \x20       self.path = path\n\
+             \x20   @property\n\
+             \x20   def size(self) -> int:\n\
+             \x20       return 1\n\
+             def load(store: 'Store | None'):\n\
+             \x20   def inner(): pass\n",
+        );
+
+        let names: Vec<&str> = module.funcs.iter().map(|function| function.qualname.as_str()).collect();
+        assert_eq!(names, ["<module>", "Store.__init__", "Store.size", "load", "inner"]);
+
+        let top = &module.funcs[0].locals;
+        assert_eq!(top["os"], [Bind::Import(Import { module: "os".into(), name: None })]);
+        assert_eq!(top["sibling"], [Bind::Import(Import { module: "package".into(), name: Some("sibling".into()) })]);
+        assert_eq!(top["renamed"], [Bind::Import(Import { module: "other".into(), name: Some("thing".into()) })]);
+
+        let store = &module.classes[0];
+        assert_eq!(module.funcs[2].kind, FnKind::Property);
+        assert!(store.attrs.contains_key("path") && store.attrs.contains_key("limit"));
+        assert_eq!(module.funcs[3].locals["store"], [Bind::Annot(Expr::Name("Store".into()))]);
+        assert_eq!(module.funcs[4].parent, Some(3));
+    }
+
+    #[test]
+    fn ignore_comments() {
+        let module = module("x = 1  # ra: ignore[OSError, ValueError]\ny = 2  # RaiseAttention: IGNORE\n# ra: strict\n");
+
+        assert_eq!(module.ignores[&0].classes, ["OSError", "ValueError"]);
+        assert!(module.ignores[&1].bare);
+        assert_eq!(module.level, Some(Level::Strict));
+    }
+}

@@ -1,0 +1,1013 @@
+# what python 3.15's standard library raises, by its own account
+#
+# written by standardstubber, so don't edit it: put corrections in curated.pyras,
+# which is read after this. the classes come from importing every module, and
+# the raises from every sentence of the documentation that says something's raised
+
+class ArithmeticError(Exception)
+class AssertionError(Exception)
+class AttributeError(Exception)
+class BaseExceptionGroup(BaseException)
+class BlockingIOError(OSError)
+class BrokenPipeError(ConnectionError)
+class BufferError(Exception)
+class BytesWarning(Warning)
+class ChildProcessError(OSError)
+class ConnectionAbortedError(ConnectionError)
+class ConnectionError(OSError)
+class ConnectionRefusedError(ConnectionError)
+class ConnectionResetError(ConnectionError)
+class DeprecationWarning(Warning)
+class EOFError(Exception)
+class EncodingWarning(Warning)
+class Exception(BaseException)
+class ExceptionGroup(BaseExceptionGroup, Exception)
+class FileExistsError(OSError)
+class FileNotFoundError(OSError)
+class FloatingPointError(ArithmeticError)
+class FutureWarning(Warning)
+class GeneratorExit(BaseException)
+class ImportCycleError(ImportError)
+class ImportError(Exception)
+class ImportWarning(Warning)
+class IndentationError(SyntaxError)
+class IndexError(LookupError)
+class InterruptedError(OSError)
+class IsADirectoryError(OSError)
+class KeyError(LookupError)
+class KeyboardInterrupt(BaseException)
+class LookupError(Exception)
+class MemoryError(Exception)
+class ModuleNotFoundError(ImportError)
+class NameError(Exception)
+class NotADirectoryError(OSError)
+class NotImplementedError(RuntimeError)
+class OSError(Exception)
+class OverflowError(ArithmeticError)
+class PendingDeprecationWarning(Warning)
+class PermissionError(OSError)
+class ProcessLookupError(OSError)
+class PythonFinalizationError(RuntimeError)
+class RecursionError(RuntimeError)
+class ReferenceError(Exception)
+class ResourceWarning(Warning)
+class RuntimeError(Exception)
+class RuntimeWarning(Warning)
+class StopAsyncIteration(Exception)
+class StopIteration(Exception)
+class SyntaxError(Exception)
+class SyntaxWarning(Warning)
+class SystemError(Exception)
+class SystemExit(BaseException)
+class TabError(IndentationError)
+class TimeoutError(OSError)
+class TypeError(Exception)
+class UnboundLocalError(NameError)
+class UnicodeDecodeError(UnicodeError)
+class UnicodeEncodeError(UnicodeError)
+class UnicodeError(ValueError)
+class UnicodeTranslateError(UnicodeError)
+class UnicodeWarning(Warning)
+class UserWarning(Warning)
+class ValueError(Exception)
+class Warning(Exception)
+class ZeroDivisionError(ArithmeticError)
+class _IncompleteInputError(SyntaxError)
+class _curses_panel.error(Exception)
+class _frozen_importlib._DeadlockError(RuntimeError)
+class _interpchannels.ChannelClosedError(_interpchannels.ChannelError)
+class _interpchannels.ChannelEmptyError(_interpchannels.ChannelError)
+class _interpchannels.ChannelError(RuntimeError)
+class _interpchannels.ChannelNotEmptyError(_interpchannels.ChannelError)
+class _interpchannels.ChannelNotFoundError(_interpchannels.ChannelError)
+class _py_warnings._OptionError(Exception)
+class argparse.ArgumentError(Exception)
+class argparse.ArgumentTypeError(Exception)
+class asyncio.BrokenBarrierError(RuntimeError)
+class asyncio.CancelledError(BaseException)
+class asyncio.CycleFoundException(Exception)
+class asyncio.IncompleteReadError(EOFError)
+class asyncio.InvalidStateError(Exception)
+class asyncio.LimitOverrunError(Exception)
+class asyncio.QueueEmpty(Exception)
+class asyncio.QueueFull(Exception)
+class asyncio.QueueShutDown(Exception)
+class asyncio.SendfileNotAvailableError(RuntimeError)
+class bdb.BdbQuit(Exception)
+class binascii.Error(ValueError)
+class binascii.Incomplete(Exception)
+class calendar.IllegalMonthError(ValueError, IndexError)
+class calendar.IllegalWeekdayError(ValueError)
+class compression.ZstdError(Exception)
+class concurrent.BrokenExecutor(RuntimeError)
+class concurrent.BrokenInterpreterPool(concurrent.BrokenThreadPool)
+class concurrent.BrokenProcessPool(concurrent.BrokenExecutor)
+class concurrent.BrokenThreadPool(concurrent.BrokenExecutor)
+class concurrent.CancelledError(concurrent.Error)
+class concurrent.ExecutionFailed(concurrent.InterpreterError)
+class concurrent.InterpreterError(Exception)
+class concurrent.InterpreterNotFoundError(concurrent.InterpreterError)
+class concurrent.InvalidStateError(concurrent.Error)
+class concurrent.NotShareableError(TypeError)
+class concurrent.QueueEmpty(concurrent.QueueError, queue.Empty)
+class concurrent.QueueError(RuntimeError)
+class concurrent.QueueFull(concurrent.QueueError, queue.Full)
+class concurrent.QueueNotFoundError(concurrent.QueueError)
+class concurrent._RemoteTraceback(Exception)
+class configparser.DuplicateOptionError(configparser.Error)
+class configparser.DuplicateSectionError(configparser.Error)
+class configparser.Error(Exception)
+class configparser.InterpolationDepthError(configparser.InterpolationError)
+class configparser.InterpolationError(configparser.Error)
+class configparser.InterpolationMissingOptionError(configparser.InterpolationError)
+class configparser.InterpolationSyntaxError(configparser.InterpolationError)
+class configparser.InvalidWriteError(configparser.Error)
+class configparser.MissingSectionHeaderError(configparser.ParsingError)
+class configparser.MultilineContinuationError(configparser.ParsingError)
+class configparser.NoOptionError(configparser.Error)
+class configparser.NoSectionError(configparser.Error)
+class configparser.ParsingError(configparser.Error)
+class configparser.UnnamedSectionDisabledError(configparser.Error)
+class copy.Error(Exception)
+class csv.Error(Exception)
+class ctypes.ArgumentError(Exception)
+class curses.error(Exception)
+class dataclasses.FrozenInstanceError(AttributeError)
+class dbm.error(OSError)
+class decimal.Clamped(decimal.DecimalException)
+class decimal.ConversionSyntax(decimal.InvalidOperation)
+class decimal.DecimalException(ArithmeticError)
+class decimal.DivisionByZero(decimal.DecimalException, ZeroDivisionError)
+class decimal.DivisionImpossible(decimal.InvalidOperation)
+class decimal.DivisionUndefined(decimal.InvalidOperation, ZeroDivisionError)
+class decimal.FloatOperation(decimal.DecimalException, TypeError)
+class decimal.Inexact(decimal.DecimalException)
+class decimal.InvalidContext(decimal.InvalidOperation)
+class decimal.InvalidOperation(decimal.DecimalException)
+class decimal.Overflow(decimal.Inexact, decimal.Rounded)
+class decimal.Rounded(decimal.DecimalException)
+class decimal.Subnormal(decimal.DecimalException)
+class decimal.Underflow(decimal.Inexact, decimal.Rounded, decimal.Subnormal)
+class doctest.DocTestFailure(Exception)
+class doctest.UnexpectedException(Exception)
+class email.BoundaryError(email.MessageParseError)
+class email.CharsetError(email.MessageError)
+class email.CloseBoundaryNotFoundDefect(email.MessageDefect)
+class email.FirstHeaderLineIsContinuationDefect(email.MessageDefect)
+class email.HeaderDefect(email.MessageDefect)
+class email.HeaderMissingRequiredValue(email.HeaderDefect)
+class email.HeaderParseError(email.MessageParseError)
+class email.HeaderWriteError(email.MessageError)
+class email.InvalidBase64CharactersDefect(email.MessageDefect)
+class email.InvalidBase64LengthDefect(email.MessageDefect)
+class email.InvalidBase64PaddingDefect(email.MessageDefect)
+class email.InvalidDateDefect(email.HeaderDefect)
+class email.InvalidHeaderDefect(email.HeaderDefect)
+class email.InvalidMultipartContentTransferEncodingDefect(email.MessageDefect)
+class email.MessageDefect(ValueError)
+class email.MessageError(Exception)
+class email.MessageParseError(email.MessageError)
+class email.MisplacedEnvelopeHeaderDefect(email.MessageDefect)
+class email.MissingHeaderBodySeparatorDefect(email.MessageDefect)
+class email.MultipartConversionError(email.MessageError, TypeError)
+class email.MultipartInvariantViolationDefect(email.MessageDefect)
+class email.NoBoundaryInMultipartDefect(email.MessageDefect)
+class email.NonASCIILocalPartDefect(email.HeaderDefect)
+class email.NonPrintableDefect(email.HeaderDefect)
+class email.ObsoleteHeaderDefect(email.HeaderDefect)
+class email.StartBoundaryNotFoundDefect(email.MessageDefect)
+class email.UndecodableBytesDefect(email.MessageDefect)
+class encodings.CodecRegistryError(LookupError, SystemError)
+class ftplib.Error(Exception)
+class ftplib.error_perm(ftplib.Error)
+class ftplib.error_proto(ftplib.Error)
+class ftplib.error_reply(ftplib.Error)
+class ftplib.error_temp(ftplib.Error)
+class getopt.GetoptError(Exception)
+class getpass.GetPassWarning(UserWarning)
+class graphlib.CycleError(ValueError)
+class gzip.BadGzipFile(OSError)
+class hashlib.UnsupportedDigestmodError(ValueError)
+class hmac.UnknownHashError(ValueError)
+class http.BadStatusLine(http.HTTPException)
+class http.CannotSendHeader(http.ImproperConnectionState)
+class http.CannotSendRequest(http.ImproperConnectionState)
+class http.CookieError(Exception)
+class http.HTTPException(Exception)
+class http.ImproperConnectionState(http.HTTPException)
+class http.IncompleteRead(http.HTTPException)
+class http.InvalidURL(http.HTTPException)
+class http.LineTooLong(http.HTTPException)
+class http.LoadError(OSError)
+class http.NotConnected(http.HTTPException)
+class http.RemoteDisconnected(ConnectionResetError, http.BadStatusLine)
+class http.ResponseNotReady(http.ImproperConnectionState)
+class http.UnimplementedFileMode(http.HTTPException)
+class http.UnknownProtocol(http.HTTPException)
+class http.UnknownTransferEncoding(http.HTTPException)
+class importlib.MetadataNotFound(FileNotFoundError)
+class importlib.PackageNotFoundError(ModuleNotFoundError)
+class importlib.TraversalError(Exception)
+class inspect.ClassFoundException(Exception)
+class inspect.EndOfBlock(Exception)
+class io.UnsupportedOperation(OSError, ValueError)
+class ipaddress.AddressValueError(ValueError)
+class ipaddress.NetmaskValueError(ValueError)
+class json.JSONDecodeError(ValueError)
+class locale.Error(Exception)
+class lzma.LZMAError(Exception)
+class mailbox.Error(Exception)
+class mailbox.ExternalClashError(mailbox.Error)
+class mailbox.FormatError(mailbox.Error)
+class mailbox.NoSuchMailboxError(mailbox.Error)
+class mailbox.NotEmptyError(mailbox.Error)
+class multiprocessing.AuthenticationError(multiprocessing.ProcessError)
+class multiprocessing.BufferTooShort(multiprocessing.ProcessError)
+class multiprocessing.MaybeEncodingError(Exception)
+class multiprocessing.ProcessError(Exception)
+class multiprocessing.ReentrantCallError(RuntimeError)
+class multiprocessing.RemoteError(Exception)
+class multiprocessing.RemoteTraceback(Exception)
+class multiprocessing.TimeoutError(multiprocessing.ProcessError)
+class netrc.NetrcParseError(Exception)
+class optparse.AmbiguousOptionError(optparse.BadOptionError)
+class optparse.BadOptionError(optparse.OptParseError)
+class optparse.OptParseError(Exception)
+class optparse.OptionConflictError(optparse.OptionError)
+class optparse.OptionError(optparse.OptParseError)
+class optparse.OptionValueError(optparse.OptParseError)
+class pathlib.UnsupportedOperation(NotImplementedError)
+class pdb.Restart(Exception)
+class pickle.PickleError(Exception)
+class pickle.PicklingError(pickle.PickleError)
+class pickle.UnpicklingError(pickle.PickleError)
+class pickle._Stop(Exception)
+class plistlib.InvalidFileException(ValueError)
+class poplib.error_proto(Exception)
+class profiling.SamplingModuleNotFoundError(profiling.SamplingProfilerError)
+class profiling.SamplingProfilerError(Exception)
+class profiling.SamplingScriptNotFoundError(profiling.SamplingProfilerError)
+class profiling.SamplingUnknownProcessError(profiling.SamplingProfilerError)
+class py_compile.PyCompileError(Exception)
+class pydoc.ErrorDuringImport(Exception)
+class queue.Empty(Exception)
+class queue.Full(Exception)
+class queue.ShutDown(Exception)
+class re.PatternError(Exception)
+class runpy._Error(Exception)
+class shelve.ShelveError(Exception)
+class shutil.Error(OSError)
+class shutil.ReadError(OSError)
+class shutil.RegistryError(Exception)
+class shutil.SameFileError(shutil.Error)
+class shutil.SpecialFileError(OSError)
+class shutil._GiveupOnFastCopy(Exception)
+class signal.ItimerError(OSError)
+class smtplib.SMTPAuthenticationError(smtplib.SMTPResponseException)
+class smtplib.SMTPConnectError(smtplib.SMTPResponseException)
+class smtplib.SMTPDataError(smtplib.SMTPResponseException)
+class smtplib.SMTPException(OSError)
+class smtplib.SMTPHeloError(smtplib.SMTPResponseException)
+class smtplib.SMTPNotSupportedError(smtplib.SMTPException)
+class smtplib.SMTPRecipientsRefused(smtplib.SMTPException)
+class smtplib.SMTPResponseException(smtplib.SMTPException)
+class smtplib.SMTPSenderRefused(smtplib.SMTPResponseException)
+class smtplib.SMTPServerDisconnected(smtplib.SMTPException)
+class socket._GiveupOnSendfile(Exception)
+class socket.gaierror(OSError)
+class socket.herror(OSError)
+class sqlite3.DataError(sqlite3.DatabaseError)
+class sqlite3.DatabaseError(sqlite3.Error)
+class sqlite3.Error(Exception)
+class sqlite3.IntegrityError(sqlite3.DatabaseError)
+class sqlite3.InterfaceError(sqlite3.Error)
+class sqlite3.InternalError(sqlite3.DatabaseError)
+class sqlite3.NotSupportedError(sqlite3.DatabaseError)
+class sqlite3.OperationalError(sqlite3.DatabaseError)
+class sqlite3.ProgrammingError(sqlite3.DatabaseError)
+class sqlite3.Warning(Exception)
+class ssl.SSLCertVerificationError(ssl.SSLError, ValueError)
+class ssl.SSLEOFError(ssl.SSLError)
+class ssl.SSLError(OSError)
+class ssl.SSLSyscallError(ssl.SSLError)
+class ssl.SSLWantReadError(ssl.SSLError)
+class ssl.SSLWantWriteError(ssl.SSLError)
+class ssl.SSLZeroReturnError(ssl.SSLError)
+class ssl._GiveupOnSSLSendfile(Exception)
+class statistics.StatisticsError(ValueError)
+class struct.error(Exception)
+class subprocess.CalledProcessError(subprocess.SubprocessError)
+class subprocess.SubprocessError(Exception)
+class subprocess.TimeoutExpired(subprocess.SubprocessError)
+class tabnanny.NannyNag(Exception)
+class tarfile.AbsoluteLinkError(tarfile.FilterError)
+class tarfile.AbsolutePathError(tarfile.FilterError)
+class tarfile.CompressionError(tarfile.TarError)
+class tarfile.EOFHeaderError(tarfile.HeaderError)
+class tarfile.EmptyHeaderError(tarfile.HeaderError)
+class tarfile.ExtractError(tarfile.TarError)
+class tarfile.FilterError(tarfile.TarError)
+class tarfile.HeaderError(tarfile.TarError)
+class tarfile.InvalidHeaderError(tarfile.HeaderError)
+class tarfile.LinkFallbackError(tarfile.FilterError)
+class tarfile.LinkOutsideDestinationError(tarfile.FilterError)
+class tarfile.OutsideDestinationError(tarfile.FilterError)
+class tarfile.ReadError(tarfile.TarError)
+class tarfile.SpecialFileError(tarfile.FilterError)
+class tarfile.StreamError(tarfile.TarError)
+class tarfile.SubsequentHeaderError(tarfile.HeaderError)
+class tarfile.TarError(Exception)
+class tarfile.TruncatedHeaderError(tarfile.HeaderError)
+class termios.error(Exception)
+class threading.BrokenBarrierError(RuntimeError)
+class tokenize.TokenError(Exception)
+class tomllib.TOMLDecodeError(ValueError)
+class unittest.InvalidSpecError(Exception)
+class unittest.SkipTest(Exception)
+class unittest._ShouldStop(Exception)
+class unittest._UnexpectedSuccess(Exception)
+class urllib.ContentTooShortError(urllib.URLError)
+class urllib.HTTPError(urllib.URLError, urllib.addinfourl)
+class urllib.URLError(OSError)
+class wave.Error(Exception)
+class webbrowser.Error(Exception)
+class wsgiref.WSGIWarning(Warning)
+class xml.DOMException(Exception)
+class xml.DomstringSizeErr(xml.DOMException)
+class xml.ExpatError(Exception)
+class xml.FatalIncludeError(SyntaxError)
+class xml.HierarchyRequestErr(xml.DOMException)
+class xml.IndexSizeErr(xml.DOMException)
+class xml.InuseAttributeErr(xml.DOMException)
+class xml.InvalidAccessErr(xml.DOMException)
+class xml.InvalidCharacterErr(xml.DOMException)
+class xml.InvalidModificationErr(xml.DOMException)
+class xml.InvalidStateErr(xml.DOMException)
+class xml.LimitedRecursiveIncludeError(xml.FatalIncludeError)
+class xml.NamespaceErr(xml.DOMException)
+class xml.NoDataAllowedErr(xml.DOMException)
+class xml.NoModificationAllowedErr(xml.DOMException)
+class xml.NotFoundErr(xml.DOMException)
+class xml.NotSupportedErr(xml.DOMException)
+class xml.ParseError(SyntaxError)
+class xml.ParseEscape(Exception)
+class xml.SAXException(Exception)
+class xml.SAXNotRecognizedException(xml.SAXException)
+class xml.SAXNotSupportedException(xml.SAXException)
+class xml.SAXParseException(xml.SAXException)
+class xml.SAXReaderNotAvailable(xml.SAXNotSupportedException)
+class xml.SyntaxErr(xml.DOMException)
+class xml.ValidationErr(xml.DOMException)
+class xml.WrongDocumentErr(xml.DOMException)
+class xmlrpc.Error(Exception)
+class xmlrpc.Fault(xmlrpc.Error)
+class xmlrpc.ProtocolError(xmlrpc.Error)
+class xmlrpc.ResponseError(xmlrpc.Error)
+class zipapp.ZipAppError(ValueError)
+class zipfile.BadZipFile(Exception)
+class zipfile.LargeZipFile(Exception)
+class zipimport.ZipImportError(ImportError)
+class zlib.error(Exception)
+class zoneinfo.InvalidTZPathWarning(RuntimeWarning)
+class zoneinfo.ZoneInfoNotFoundError(KeyError)
+
+alias EnvironmentError OSError
+alias IOError OSError
+alias asyncio.TimeoutError TimeoutError
+alias calendar.error ValueError
+alias compression.BadGzipFile gzip.BadGzipFile
+alias compression.LZMAError lzma.LZMAError
+alias compression.error zlib.error
+alias concurrent.TimeoutError TimeoutError
+alias copy.error copy.Error
+alias email.MalformedHeaderDefect email.MissingHeaderBodySeparatorDefect
+alias getopt.error getopt.GetoptError
+alias http.error http.HTTPException
+alias io.BlockingIOError BlockingIOError
+alias mmap.error OSError
+alias multiprocessing.Empty queue.Empty
+alias multiprocessing.Full queue.Full
+alias os.error OSError
+alias posix.error OSError
+alias pyexpat.ExpatError xml.ExpatError
+alias pyexpat.error xml.ExpatError
+alias re.error re.PatternError
+alias resource.error OSError
+alias select.error OSError
+alias socket.error OSError
+alias socket.timeout TimeoutError
+alias ssl.CertificateError ssl.SSLCertVerificationError
+alias ssl.socket_error OSError
+alias threading.ThreadError RuntimeError
+alias tty.error termios.error
+alias xml.error xml.ExpatError
+alias zipfile.BadZipfile zipfile.BadZipFile
+alias zipfile.error zipfile.BadZipFile
+
+_thread.stack_size: RuntimeError, ValueError
+agen.__anext__: StopAsyncIteration, StopIteration
+agen.aclose: RuntimeError, StopAsyncIteration
+agen.asend: StopAsyncIteration, StopIteration
+agen.athrow: StopAsyncIteration, StopIteration
+anext: StopAsyncIteration
+annotationlib.get_annotations: TypeError
+array.array: TypeError
+array.byteswap: RuntimeError
+array.extend: TypeError
+array.fromfile: EOFError
+array.fromunicode: ValueError
+array.tounicode: ValueError
+ast.AST: DeprecationWarning
+ast.literal_eval: MemoryError, RecursionError, SyntaxError, TypeError, ValueError
+ast.parse: SyntaxError, ValueError
+asyncio.Barrier.wait: asyncio.CancelledError
+asyncio.BoundedSemaphore: ValueError
+asyncio.Condition.notify: RuntimeError
+asyncio.Condition.notify_all: RuntimeError
+asyncio.Condition.release: RuntimeError
+asyncio.Condition.wait: RuntimeError
+asyncio.Future.cancel: asyncio.CancelledError
+asyncio.Future.exception: asyncio.CancelledError, asyncio.InvalidStateError
+asyncio.Future.result: asyncio.CancelledError, asyncio.InvalidStateError
+asyncio.Lock.release: RuntimeError
+asyncio.Queue.get_nowait: asyncio.QueueEmpty
+asyncio.Queue.put_nowait: asyncio.QueueFull
+asyncio.Queue.shutdown: asyncio.QueueShutDown
+asyncio.Semaphore: ValueError
+asyncio.StreamReader.readuntil: asyncio.IncompleteReadError, asyncio.LimitOverrunError
+asyncio.Task.cancel: asyncio.CancelledError
+asyncio.Task.cancelled: asyncio.CancelledError
+asyncio.Task.exception: asyncio.CancelledError, asyncio.InvalidStateError
+asyncio.Task.result: asyncio.CancelledError, asyncio.InvalidStateError
+asyncio.Task.uncancel: asyncio.CancelledError
+asyncio.TaskGroup.cancel: asyncio.CancelledError
+asyncio.TaskGroup.create_task: RuntimeError
+asyncio.WriteTransport.write_eof: NotImplementedError
+asyncio.as_completed: TimeoutError
+asyncio.create_task: RuntimeError
+asyncio.ensure_future: TypeError
+asyncio.gather: asyncio.CancelledError
+asyncio.loop.create_datagram_endpoint: OSError
+asyncio.loop.shutdown_default_executor: RuntimeError
+asyncio.loop.sock_connect: OSError
+asyncio.shield: asyncio.CancelledError
+asyncio.wait_for: TimeoutError
+base64.a85decode: ValueError
+base64.b16decode: binascii.Error
+base64.b32decode: binascii.Error
+base64.b64decode: binascii.Error
+bdb.Bdb.get_bpbynumber: ValueError
+bdb.Bdb.set_quit: bdb.BdbQuit
+binascii.a2b_ascii85: binascii.Error
+binascii.a2b_base32: binascii.Error
+binascii.a2b_base64: binascii.Error
+binascii.a2b_base85: binascii.Error
+binascii.a2b_hex: binascii.Error
+binascii.unhexlify: binascii.Error
+breakpoint: RuntimeError
+bytearray.decode: UnicodeError
+bytearray.index: ValueError
+bytearray.join: TypeError
+bytearray.rindex: ValueError
+bytearray.take_bytes: IndexError
+bytes.decode: UnicodeError
+bytes.index: ValueError
+bytes.join: TypeError
+bytes.rindex: ValueError
+bz2.BZ2Decompressor.decompress: EOFError
+chr: ValueError
+code.InteractiveConsole.raw_input: EOFError
+code.InteractiveInterpreter.runsource: SyntaxError
+code.compile_command: OverflowError, SyntaxError, ValueError
+codecs.EncodedFile: ValueError
+codecs.lookup: LookupError
+codecs.open: ValueError
+codecs.register_error: IndexError
+codecs.strict_errors: UnicodeError
+codeop.compile_command: OverflowError, SyntaxError, ValueError
+collections.UserDict.popitem: KeyError
+collections.defaultdict.__missing__: KeyError
+collections.deque.index: ValueError
+collections.deque.insert: IndexError
+collections.deque.pop: IndexError
+collections.deque.popleft: IndexError
+collections.deque.remove: ValueError
+compile: SyntaxError
+compileall.compile_dir: ValueError
+complex: ValueError
+compression.zstd.ZstdCompressor.set_pledged_input_size: ValueError, compression.ZstdError
+compression.zstd.ZstdDecompressor.decompress: EOFError
+compression.zstd.ZstdFile: TypeError
+compression.zstd.open: TypeError
+concurrent.futures.Executor.map: TimeoutError
+concurrent.futures.Executor.shutdown: RuntimeError
+concurrent.futures.Future.exception: TimeoutError, concurrent.CancelledError
+concurrent.futures.Future.result: TimeoutError, concurrent.CancelledError
+concurrent.futures.ProcessPoolExecutor: ValueError, concurrent.BrokenProcessPool
+concurrent.futures.ThreadPoolExecutor: concurrent.BrokenThreadPool
+concurrent.futures.as_completed: TimeoutError
+concurrent.interpreters.Queue.get: concurrent.QueueEmpty
+concurrent.interpreters.Queue.put: concurrent.QueueFull
+configparser.ConfigParser: configparser.DuplicateOptionError, configparser.DuplicateSectionError
+configparser.ConfigParser.add_section: TypeError, ValueError, configparser.DuplicateSectionError
+configparser.ConfigParser.getboolean: ValueError
+configparser.ConfigParser.remove_option: configparser.NoSectionError
+configparser.ConfigParser.set: TypeError, configparser.NoSectionError
+configparser.RawConfigParser.add_section: ValueError, configparser.DuplicateSectionError, configparser.UnnamedSectionDisabledError
+configparser.RawConfigParser.set: configparser.NoSectionError
+contextvars.Context: KeyError, RuntimeError
+contextvars.ContextVar.get: LookupError
+copyreg.constructor: TypeError
+csv.DictWriter: ValueError
+csv.get_dialect: csv.Error
+csv.unregister_dialect: csv.Error
+ctypes.CDLL: OSError
+ctypes._CData.from_buffer: ValueError
+ctypes._CData.from_buffer_copy: ValueError
+ctypes._Pointer: TypeError
+ctypes.dllist: OSError
+ctypes.prototype: OSError
+curses.halfdelay: curses.error
+curses.window.addch: curses.error
+curses.window.addstr: curses.error
+curses.window.get_wch: curses.error
+curses.window.mvwin: curses.error
+dataclasses.asdict: TypeError
+dataclasses.astuple: TypeError
+dataclasses.dataclass: TypeError, ValueError
+dataclasses.replace: TypeError, ValueError
+datetime.date: ValueError
+datetime.date.fromtimestamp: OSError, OverflowError
+datetime.date.strptime: ValueError
+datetime.datetime: ValueError
+datetime.fromtimestamp: OSError, OverflowError
+datetime.isoformat: ValueError
+datetime.strptime: ValueError
+datetime.time: ValueError
+datetime.time.isoformat: ValueError
+datetime.time.strptime: ValueError
+datetime.timedelta: OverflowError
+datetime.timestamp: OSError, OverflowError
+datetime.timezone: ValueError
+datetime.tzinfo.dst: NotImplementedError
+datetime.tzinfo.tzname: NotImplementedError
+datetime.tzinfo.utcoffset: NotImplementedError
+datetime.utcfromtimestamp: OSError, OverflowError
+datetime.utctimetuple: OverflowError
+decimal.Decimal: TypeError
+decimal.FloatOperation: decimal.FloatOperation
+dict: KeyError, TypeError
+dict.pop: KeyError
+dict.popitem: KeyError
+doctest.DebugRunner: doctest.DocTestFailure, doctest.UnexpectedException
+email.contentmanager.ContentManager.set_content: TypeError
+email.header.Header.append: UnicodeError
+email.header.decode_header: email.HeaderParseError
+email.message.EmailMessage.__setitem__: ValueError
+email.message.EmailMessage.add_alternative: TypeError
+email.message.EmailMessage.add_related: TypeError
+email.message.EmailMessage.replace_header: KeyError
+email.message.EmailMessage.set_boundary: email.HeaderParseError
+email.message.Message.get_payload: IndexError, TypeError
+email.message.Message.replace_header: KeyError
+email.message.Message.set_boundary: email.HeaderParseError
+email.message.Message.set_type: ValueError
+email.mime.audio.MIMEAudio: TypeError
+email.mime.image.MIMEImage: TypeError
+email.mime.nonmultipart.MIMENonMultipart: email.MultipartConversionError
+email.policy.Policy.header_max_count: ValueError
+email.utils.parsedate_to_datetime: ValueError
+enum.EnumCheck: ValueError
+enum.EnumType.__getitem__: KeyError
+enum.unique: ValueError
+fcntl.fcntl: OSError
+fcntl.flock: OSError
+fcntl.ioctl: OSError
+fcntl.lockf: OSError
+float: OverflowError
+float.from_number: OverflowError
+format: TypeError
+fractions.Fraction: ZeroDivisionError
+ftplib.FTP.delete: ftplib.error_perm, ftplib.error_reply
+ftplib.FTP.transfercmd: ftplib.error_reply
+functools.partial: TypeError
+functools.update_wrapper: AttributeError
+gc.collect: ValueError
+generator.__next__: StopIteration
+generator.close: RuntimeError
+generator.send: StopIteration
+generator.throw: StopIteration
+getattr: AttributeError
+getopt.getopt: getopt.GetoptError
+getpass.getuser: OSError
+gettext.translation: OSError
+graphlib.TopologicalSorter.prepare: ValueError
+graphlib.TopologicalSorter.static_order: graphlib.CycleError
+grp.getgrgid: KeyError
+grp.getgrnam: KeyError
+hasattr: AttributeError
+hashlib.file_digest: BlockingIOError
+heapq.heappop: IndexError
+heapq.heappop_max: IndexError
+heapq.heapreplace: IndexError
+heapq.heapreplace_max: IndexError
+http.client.HTTPConnection.request: ConnectionError
+http.cookiejar.FileCookieJar.load: OSError, http.LoadError
+http.cookiejar.FileCookieJar.save: NotImplementedError, ValueError
+http.server.HTTPSServer: RuntimeError
+importlib.abc.ExecutionLoader.get_filename: ImportError
+importlib.abc.InspectLoader.is_package: ImportError
+importlib.abc.ResourceLoader.get_data: OSError
+importlib.abc.SourceLoader: NotImplementedError
+importlib.abc.SourceLoader.set_data: PermissionError
+importlib.machinery.FileFinder.path_hook: ImportError
+importlib.machinery.NamespacePath: ModuleNotFoundError
+importlib.metadata.PackagePath.locate: NotImplementedError
+importlib.resources.abc.ResourceReader.is_resource: FileNotFoundError
+importlib.resources.abc.ResourceReader.open_resource: FileNotFoundError
+importlib.resources.abc.ResourceReader.resource_path: FileNotFoundError
+importlib.util.LazyLoader: ValueError
+importlib.util.cache_from_source: NotImplementedError, ValueError
+importlib.util.module_from_spec: AttributeError
+importlib.util.resolve_name: ImportError
+importlib.util.source_from_cache: NotImplementedError, ValueError
+input: EOFError
+inspect.Signature.bind: TypeError
+inspect.Signature.bind_partial: TypeError
+inspect.getclosurevars: TypeError
+inspect.getfile: OSError, TypeError
+inspect.getgeneratorlocals: TypeError
+inspect.getsource: OSError, TypeError
+inspect.getsourcefile: OSError, TypeError
+inspect.getsourcelines: OSError, TypeError
+inspect.unwrap: ValueError
+int.to_bytes: OverflowError
+io.BufferedIOBase: BlockingIOError
+io.BufferedIOBase.detach: io.UnsupportedOperation
+io.BufferedIOBase.read: BlockingIOError
+io.BufferedIOBase.read1: BlockingIOError
+io.BufferedIOBase.readinto: BlockingIOError
+io.BufferedIOBase.readinto1: BlockingIOError
+io.BufferedIOBase.write: BlockingIOError, OSError
+io.BufferedRWPair: io.UnsupportedOperation
+io.BufferedWriter.flush: BlockingIOError
+io.BufferedWriter.write: BlockingIOError
+io.FileIO: FileExistsError
+io.IOBase: ValueError, io.UnsupportedOperation
+io.IOBase.close: ValueError
+io.IOBase.fileno: OSError
+io.IOBase.readable: OSError
+io.IOBase.seekable: OSError
+io.IOBase.writable: OSError
+io.TextIOBase.detach: io.UnsupportedOperation
+io.TextIOWrapper: BlockingIOError
+ipaddress.IPv4Address: ipaddress.AddressValueError
+ipaddress.IPv4Network: TypeError, ValueError, ipaddress.AddressValueError, ipaddress.NetmaskValueError
+ipaddress.IPv6Address: ipaddress.AddressValueError
+ipaddress.IPv6Network: ValueError, ipaddress.AddressValueError, ipaddress.NetmaskValueError
+ipaddress.collapse_addresses: TypeError
+ipaddress.ip_address: ValueError
+ipaddress.ip_interface: ValueError
+ipaddress.ip_network: ValueError
+ipaddress.summarize_address_range: TypeError, ValueError
+ipaddress.v4_int_to_packed: ValueError
+ipaddress.v6_int_to_packed: ValueError
+isinstance: TypeError
+issubclass: TypeError
+iter: StopIteration, TypeError
+iterator.__next__: StopIteration
+itertools.batched: ValueError
+itertools.tee: RuntimeError
+json.JSONDecoder: json.JSONDecodeError
+json.JSONDecoder.decode: json.JSONDecodeError
+json.JSONEncoder: TypeError
+json.dump: RecursionError, TypeError, ValueError
+len: OverflowError
+list.sort: ValueError
+locale.setlocale: locale.Error
+logging.Formatter: ValueError
+logging.config.dictConfig: AttributeError, ImportError, TypeError, ValueError
+logging.config.fileConfig: FileNotFoundError, RuntimeError
+lzma.LZMADecompressor.decompress: EOFError
+mailbox.MH.get_folder: mailbox.NoSuchMailboxError
+mailbox.MH.remove_folder: mailbox.NotEmptyError
+mailbox.Mailbox.__delitem__: KeyError
+mailbox.Mailbox.__getitem__: KeyError
+mailbox.Mailbox.discard: KeyError
+mailbox.Mailbox.get: KeyError
+mailbox.Mailbox.get_bytes: KeyError
+mailbox.Mailbox.get_file: KeyError
+mailbox.Mailbox.get_string: KeyError
+mailbox.Mailbox.lock: mailbox.ExternalClashError
+mailbox.Mailbox.popitem: KeyError
+mailbox.Mailbox.remove: KeyError
+mailbox.Mailbox.update: KeyError
+mailbox.Maildir.get_folder: mailbox.NoSuchMailboxError
+mailbox.Maildir.remove_folder: mailbox.NotEmptyError
+map: ValueError
+marshal.dump: ValueError
+marshal.load: EOFError, TypeError, ValueError
+marshal.loads: EOFError, TypeError, ValueError
+math.pow: ValueError
+math.remainder: ValueError
+max: ValueError
+min: ValueError
+mmap.move: TypeError
+mmap.resize: OSError, TypeError, ValueError
+mmap.write: TypeError, ValueError
+mmap.write_byte: TypeError
+msvcrt.heapmin: OSError
+multiprocessing.Lock.release: ValueError
+multiprocessing.Process.close: ValueError
+multiprocessing.Process.interrupt: KeyboardInterrupt
+multiprocessing.Queue: ImportError, queue.Empty, queue.Full
+multiprocessing.Queue.empty: OSError
+multiprocessing.Queue.get: queue.Empty
+multiprocessing.Queue.put: queue.Full
+multiprocessing.Queue.qsize: NotImplementedError
+multiprocessing.RLock.release: AssertionError
+multiprocessing.Semaphore.get_value: NotImplementedError
+multiprocessing.SimpleQueue.empty: OSError
+multiprocessing.connection.Client: multiprocessing.AuthenticationError
+multiprocessing.connection.Connection.recv_bytes_into: multiprocessing.BufferTooShort
+multiprocessing.connection.Connection.send: ValueError
+multiprocessing.connection.Connection.send_bytes: ValueError
+multiprocessing.connection.Listener: multiprocessing.AuthenticationError
+multiprocessing.connection.Listener.accept: multiprocessing.AuthenticationError
+multiprocessing.connection.answer_challenge: multiprocessing.AuthenticationError
+multiprocessing.connection.deliver_challenge: multiprocessing.AuthenticationError
+multiprocessing.connection.wait: OSError
+multiprocessing.cpu_count: NotImplementedError
+multiprocessing.freeze_support: RuntimeError
+multiprocessing.get_context: ValueError
+multiprocessing.managers.BaseProxy._callmethod: multiprocessing.RemoteError
+multiprocessing.pool.AsyncResult.get: multiprocessing.TimeoutError
+multiprocessing.pool.AsyncResult.successful: ValueError
+multiprocessing.pool.Pool.imap: multiprocessing.TimeoutError
+netrc.netrc: FileNotFoundError, netrc.NetrcParseError
+next: StopIteration
+open: OSError
+optparse.OptionParser.add_option: optparse.OptionError
+optparse.OptionParser.remove_option: ValueError
+os.DirEntry: OSError
+os.access: NotImplementedError
+os.confstr: OSError, ValueError
+os.copy_file_range: OSError
+os.execl: NotImplementedError
+os.execle: NotImplementedError
+os.execlp: NotImplementedError
+os.execlpe: NotImplementedError
+os.execv: NotImplementedError
+os.execve: NotImplementedError
+os.execvp: NotImplementedError
+os.execvpe: NotImplementedError
+os.fork: OSError
+os.forkpty: OSError
+os.fpathconf: OSError, ValueError
+os.fspath: TypeError
+os.get_terminal_size: OSError
+os.getloadavg: OSError
+os.listdrives: OSError
+os.listvolumes: OSError
+os.makedirs: FileExistsError
+os.mkdir: FileExistsError, FileNotFoundError
+os.path.realpath: FileNotFoundError, OSError
+os.path.relpath: ValueError
+os.pathconf: OSError, ValueError
+os.posix_spawn: NotImplementedError
+os.remove: FileNotFoundError, OSError
+os.rename: FileExistsError, IsADirectoryError, NotADirectoryError, OSError
+os.replace: OSError
+os.rmdir: FileNotFoundError, OSError
+os.splice: OSError
+os.startfile: NotImplementedError
+os.strerror: ValueError
+os.symlink: OSError
+os.urandom: NotImplementedError
+os.wait: ChildProcessError
+os.waitid: ChildProcessError
+os.waitpid: ChildProcessError
+os.waitstatus_to_exitcode: ValueError
+pathlib.Path.as_uri: ValueError
+pathlib.Path.expanduser: RuntimeError
+pathlib.Path.from_uri: ValueError
+pathlib.Path.group: KeyError
+pathlib.Path.home: RuntimeError
+pathlib.Path.iterdir: OSError
+pathlib.Path.mkdir: FileExistsError, FileNotFoundError
+pathlib.Path.move: OSError
+pathlib.Path.owner: KeyError
+pathlib.Path.rename: FileExistsError
+pathlib.Path.resolve: OSError
+pathlib.Path.samefile: OSError
+pathlib.Path.touch: FileExistsError
+pathlib.Path.unlink: FileNotFoundError
+pathlib.PurePath.match: ValueError
+pathlib.PurePath.relative_to: ValueError
+pickle.PickleBuffer.raw: BufferError
+pickle.Unpickler.persistent_load: pickle.UnpicklingError
+plistlib.dump: OverflowError, TypeError
+plistlib.load: plistlib.InvalidFileException
+pprint.isrecursive: RecursionError
+py_compile.compile: FileExistsError, py_compile.PyCompileError
+queue.Queue.get: queue.Empty
+queue.Queue.put: queue.Full
+queue.Queue.shutdown: queue.ShutDown
+queue.SimpleQueue.get: queue.Empty
+random.SystemRandom: NotImplementedError
+random.choice: IndexError
+random.choices: IndexError, ValueError
+random.sample: ValueError
+range: OverflowError, ValueError
+re.Match.end: IndexError
+re.Match.group: IndexError
+re.Match.start: IndexError
+repr: RuntimeError
+resource.getrusage: OSError, ValueError
+resource.setrlimit: OSError, ValueError
+sched.scheduler.cancel: ValueError
+select.poll.modify: OSError
+select.poll.unregister: KeyError
+selectors.BaseSelector.get_key: KeyError
+selectors.BaseSelector.modify: KeyError, ValueError
+selectors.BaseSelector.register: KeyError, ValueError
+selectors.BaseSelector.unregister: KeyError, ValueError
+shelve.Shelf.close: ValueError
+shelve.open: shelve.ShelveError
+shutil.copyfile: OSError, shutil.SameFileError
+shutil.copytree: FileExistsError, shutil.Error
+shutil.unpack_archive: ValueError
+signal.pthread_kill: InterruptedError
+signal.set_wakeup_fd: ValueError
+signal.signal: AttributeError, ValueError
+signal.sigwaitinfo: InterruptedError
+site.makepath: OSError
+smtplib.SMTP: TimeoutError, smtplib.SMTPConnectError
+smtplib.SMTP.docmd: smtplib.SMTPServerDisconnected
+smtplib.SMTP.send_message: ValueError, smtplib.SMTPNotSupportedError
+socket.create_server: ValueError
+socket.inet_aton: OSError
+socket.inet_ntoa: OSError
+socket.inet_ntop: OSError, ValueError
+socket.inet_pton: OSError
+socket.sethostname: OSError
+socket.settimeout: TimeoutError
+sqlite3.Blob.write: ValueError
+sqlite3.Connection.interrupt: sqlite3.OperationalError
+sqlite3.Cursor.close: sqlite3.ProgrammingError
+sqlite3.connect: sqlite3.OperationalError, sqlite3.ProgrammingError
+ssl.SSLContext.set_alpn_protocols: NotImplementedError
+ssl.SSLContext.set_npn_protocols: NotImplementedError
+ssl.SSLContext.set_psk_client_callback: NotImplementedError
+ssl.SSLContext.set_psk_server_callback: NotImplementedError
+ssl.SSLContext.wrap_bio: ValueError
+ssl.SSLContext.wrap_socket: ValueError, ssl.SSLError
+ssl.SSLObject: ssl.SSLWantReadError
+ssl.SSLSocket.get_channel_binding: ValueError
+ssl.SSLSocket.getpeercert: ValueError
+ssl.SSLSocket.verify_client_post_handshake: NotImplementedError, ssl.SSLError
+statistics.NormalDist: statistics.StatisticsError
+statistics.NormalDist.from_samples: statistics.StatisticsError
+statistics.correlation: statistics.StatisticsError
+statistics.covariance: statistics.StatisticsError
+statistics.fmean: ValueError, statistics.StatisticsError
+statistics.harmonic_mean: statistics.StatisticsError
+statistics.kde: statistics.StatisticsError
+statistics.kde_random: statistics.StatisticsError
+statistics.linear_regression: statistics.StatisticsError
+statistics.mean: statistics.StatisticsError
+statistics.median: statistics.StatisticsError
+statistics.median_high: statistics.StatisticsError
+statistics.median_low: statistics.StatisticsError
+statistics.mode: statistics.StatisticsError
+str.encode: UnicodeError
+str.index: ValueError
+str.join: TypeError
+str.rindex: ValueError
+str.translate: LookupError
+string.Formatter.get_value: IndexError, KeyError
+string.Template.is_valid: ValueError
+subprocess.CompletedProcess.check_returncode: subprocess.CalledProcessError
+subprocess.Popen.communicate: subprocess.TimeoutExpired
+subprocess.Popen.wait: subprocess.TimeoutExpired
+subprocess.check_call: subprocess.CalledProcessError
+subprocess.check_output: subprocess.CalledProcessError
+subprocess.run: subprocess.CalledProcessError, subprocess.TimeoutExpired
+symtable.Class.get_methods: TypeError
+symtable.Symbol.get_namespace: ValueError
+sys._getframe: ValueError
+sys.getsizeof: TypeError
+sys.setrecursionlimit: RecursionError
+sysconfig.get_path: KeyError
+sysconfig.get_paths: KeyError
+tarfile.TarFile.extractfile: KeyError
+tarfile.TarFile.getmember: KeyError
+tarfile.open: tarfile.CompressionError, tarfile.ReadError
+tempfile.NamedTemporaryFile: PermissionError
+test.support.busy_retry: AssertionError
+test.support.check_syntax_error: SyntaxError
+test.support.get_attribute: AttributeError, unittest.SkipTest
+test.support.import_helper.import_fresh_module: ImportError
+test.support.import_helper.import_module: unittest.SkipTest
+test.support.skip_if_broken_multiprocessing_synchronize: OSError
+test.support.socket_helper.bind_unix_socket: PermissionError, unittest.SkipTest
+test.support.wait_process: AssertionError
+test.support.warnings_helper.check_no_resource_warning: ResourceWarning
+test.support.warnings_helper.check_syntax_warning: SyntaxError, SyntaxWarning
+threading.BoundedSemaphore: ValueError
+threading.Condition.notify: RuntimeError
+threading.Condition.notify_all: RuntimeError
+threading.Condition.wait: RuntimeError
+threading.Lock.release: RuntimeError
+threading.RLock.release: RuntimeError
+threading.Semaphore: ValueError
+threading.Thread.join: PythonFinalizationError, RuntimeError
+threading.Thread.start: RuntimeError
+threading.concurrent_tee: ValueError
+threading.stack_size: RuntimeError, ValueError
+time.localtime: OSError, OverflowError
+time.strftime: ValueError
+time.strptime: ValueError
+time.struct_time: TypeError
+tkinter.Misc.after_cancel: ValueError
+tokenize.detect_encoding: SyntaxError
+tomllib.load: ValueError, tomllib.TOMLDecodeError
+tomllib.loads: tomllib.TOMLDecodeError
+trace.CoverageResults.write_results: FileNotFoundError
+typing.TypeVar: TypeError
+typing.get_type_hints: NameError
+typing.overload: NotImplementedError
+typing.runtime_checkable: TypeError
+unicodedata.decimal: ValueError
+unicodedata.digit: ValueError
+unicodedata.lookup: KeyError
+unicodedata.name: ValueError
+unicodedata.numeric: ValueError
+unittest.TestCase.assertAlmostEqual: TypeError
+unittest.TestCase.assertNotAlmostEqual: TypeError
+unittest.mock.Mock: AttributeError
+unittest.mock.ThreadingMock.wait_until_any_call_with: AssertionError
+unittest.mock.ThreadingMock.wait_until_called: AssertionError
+unittest.mock.create_autospec: AttributeError
+unittest.mock.patch: TypeError
+urllib.parse.parse_qs: ValueError
+urllib.parse.parse_qsl: ValueError
+urllib.parse.urlencode: TypeError
+urllib.parse.urlsplit: ValueError
+urllib.request.DataHandler.data_open: ValueError
+urllib.request.HTTPBasicAuthHandler: ValueError
+urllib.request.HTTPDigestAuthHandler: ValueError
+urllib.request.url2pathname: urllib.URLError
+urllib.request.urlretrieve: urllib.ContentTooShortError
+uuid.UUID: TypeError
+vars: TypeError
+wave.Wave_write.writeframes: wave.Error
+weakref.proxy: ReferenceError
+weakref.ref: TypeError
+winreg.ConnectRegistry: OSError
+winreg.CreateKey: OSError
+winreg.CreateKeyEx: OSError
+winreg.DeleteKey: OSError
+winreg.DeleteKeyEx: NotImplementedError, OSError
+winreg.DisableReflectionKey: NotImplementedError
+winreg.EnableReflectionKey: NotImplementedError
+winreg.EnumKey: OSError
+winreg.EnumValue: OSError
+winreg.OpenKey: OSError
+winreg.OpenKeyEx: OSError
+winreg.QueryReflectionKey: NotImplementedError
+winsound.Beep: RuntimeError
+winsound.MessageBeep: RuntimeError
+winsound.PlaySound: RuntimeError
+wsgiref.validate.validator: AssertionError
+xml.dom.Element.removeAttributeNode: xml.NotFoundErr
+xml.dom.Element.setAttributeNode: xml.InuseAttributeErr
+xml.dom.Element.setAttributeNodeNS: xml.InuseAttributeErr
+xml.dom.Node.insertBefore: xml.NotFoundErr
+xml.dom.Node.removeChild: xml.NotFoundErr
+xml.dom.Node.replaceChild: xml.NotFoundErr
+xml.dom.getDOMImplementation: ImportError
+xml.parsers.expat.ParserCreate: ValueError
+xml.parsers.expat.xmlparser.SetAllocTrackerActivationThreshold: xml.ExpatError
+xml.parsers.expat.xmlparser.SetAllocTrackerMaximumAmplification: xml.ExpatError
+xml.parsers.expat.xmlparser.SetBillionLaughsAttackProtectionActivationThreshold: xml.ExpatError
+xml.parsers.expat.xmlparser.SetBillionLaughsAttackProtectionMaximumAmplification: xml.ExpatError
+xml.parsers.expat.xmlparser.UseForeignDTD: xml.ExpatError
+xml.sax.parse: xml.SAXParseException
+xml.sax.xmlreader.IncrementalParser.prepareParser: NotImplementedError
+xml.sax.xmlreader.XMLReader.getFeature: xml.SAXNotRecognizedException
+xml.sax.xmlreader.XMLReader.getProperty: xml.SAXNotRecognizedException
+xml.sax.xmlreader.XMLReader.setFeature: xml.SAXNotRecognizedException
+xml.sax.xmlreader.XMLReader.setProperty: xml.SAXNotRecognizedException
+xmlrpc.client.ServerProxy: TypeError
+xmlrpc.client.loads: xmlrpc.Fault
+zip: ValueError
+zipfile.PyZipFile.writepy: RuntimeError
+zipfile.ZipFile: FileExistsError, NotImplementedError, RuntimeError
+zipfile.ZipFile.getinfo: KeyError
+zipfile.ZipFile.read: NotImplementedError
+zipimport.zipimporter: zipimport.ZipImportError
+zlib.decompress: zlib.error
+zoneinfo.ZoneInfo: ValueError, zoneinfo.ZoneInfoNotFoundError
+zoneinfo.ZoneInfo.from_file: ValueError
+zoneinfo.reset_tzpath: ValueError
