@@ -34,7 +34,8 @@ fn cases() {
 
         let mut world = World::open(&directory, config, &HashMap::new(), Cache::new()).unwrap();
         let analysis = analyse(&mut world);
-        let said = report::text(&world, &analysis, false);
+        // with the calls it couldn't place, so a case shows what it isn't looking at too
+        let said = report::text(&world, &analysis, false, true);
 
         let expected = directory.join("expected.txt");
         if bless {
@@ -68,7 +69,7 @@ fn says_the_same_every_time() {
             let mut world =
                 World::open(&directory, Config::default(), &HashMap::new(), Cache::new()).unwrap();
             let analysis = analyse(&mut world);
-            report::json(&world, &analysis) + &report::text(&world, &analysis, true)
+            report::json(&world, &analysis, true) + &report::text(&world, &analysis, true, true)
         })
         .collect();
 

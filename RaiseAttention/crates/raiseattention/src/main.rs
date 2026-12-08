@@ -33,6 +33,10 @@ enum Command {
         /// print how much of the project was understood
         #[arg(long)]
         stats: bool,
+
+        /// list the calls it couldn't place, which it says nothing about
+        #[arg(long)]
+        unplaced: bool,
     },
 
     /// list what can leave each function, caught further up or not
@@ -121,6 +125,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             project,
             json,
             stats,
+            unplaced,
         } => {
             let (world, mut analysis, wanted) = open(&project)?;
 
@@ -130,13 +135,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             analysis
                 .complaints
                 .retain(|complaint| wanted(&world.modules[complaint.module as usize].path));
+            analysis
+                .unplaced
+                .retain(|call| wanted(&world.modules[call.module as usize].path));
 
             print!(
                 "{}",
                 if json {
-                    report::json(&world, &analysis)
+                    report::json(&world, &analysis, unplaced)
                 } else {
-                    report::text(&world, &analysis, stats)
+                    report::text(&world, &analysis, stats, unplaced)
                 }
             );
 

@@ -211,8 +211,8 @@ pub struct Linker<'w> {
     pub called: BTreeSet<FnRef>,
     /// (calls we could place, calls there are) in the project's own code
     pub resolved: (usize, usize),
-    /// calls in the project's own code we couldn't place: the function, where, its statement
-    pub unplaced: Vec<(FnRef, TextRange, TextRange)>,
+    /// calls in the project's own code we couldn't place: the function, where, how it reads
+    pub unplaced: Vec<(FnRef, TextRange, String)>,
     /// calls in the project's own code that nothing is known to come out of, placed or not
     pub silent: Vec<(FnRef, TextRange, TextRange)>,
 }
@@ -897,7 +897,8 @@ impl<'w> Linker<'w> {
                         self.resolved.1 += 1;
                         self.resolved.0 += usize::from(placed);
                         if !placed {
-                            self.unplaced.push((scope, *at, *statement));
+                            self.unplaced
+                                .push((scope, *at, format!("{}()", callee.render())));
                         }
                     }
 

@@ -13,3 +13,5 @@ dispatch.py:59:9: uncaught OSError from Path().touch()
 dispatch.py:85:12: uncaught OSError, UnicodeDecodeError from somewhere.read_text()
     gets out through by_name_alone()
 7 places let exceptions out uncaught
+calls it couldn't place:
+    dispatch.py:85:12: somewhere.read_text()

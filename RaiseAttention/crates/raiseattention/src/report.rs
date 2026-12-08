@@ -81,7 +81,7 @@ pub fn route(world: &World, route: &[FnRef]) -> String {
     }
 }
 
-pub fn text(world: &World, analysis: &Analysis, stats: bool) -> String {
+pub fn text(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) -> String {
     let mut out = String::new();
 
     for finding in &analysis.findings {
@@ -145,6 +145,21 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool) -> String {
         );
     }
 
+    // indented, so nothing that reads `path:line:column:` lines takes them for findings
+    if unplaced && !analysis.unplaced.is_empty() {
+        let _ = writeln!(out, "calls it couldn't place:");
+        for call in &analysis.unplaced {
+            let module = &world.modules[call.module as usize];
+            let (line, column) = module.position(call.at.start().to_u32());
+            let _ = writeln!(
+                out,
+                "    {}:{line}:{column}: {}",
+                relative(world, module).display(),
+                call.what
+            );
+        }
+    }
+
     out
 }
 
@@ -182,9 +197,11 @@ struct Report<'a> {
     findings: Vec<Found<'a>>,
     complaints: Vec<Complained<'a>>,
     stats: Stats,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unplaced: Option<Vec<Complained<'a>>>,
 }
 
-pub fn json(world: &World, analysis: &Analysis) -> String {
+pub fn json(world: &World, analysis: &Analysis, unplaced: bool) -> String {
     let place = |function: FnRef| {
         let module = &world.modules[function.module as usize];
         let line = module
@@ -233,10 +250,26 @@ pub fn json(world: &World, analysis: &Analysis) -> String {
         }
     });
 
+    let unplaced = unplaced.then(|| {
+        let calls = analysis.unplaced.iter().map(|call| {
+            let module = &world.modules[call.module as usize];
+            let (line, column) = module.position(call.at.start().to_u32());
+
+            Complained {
+                path: relative(world, module),
+                line,
+                column,
+                message: &call.what,
+            }
+        });
+        calls.collect()
+    });
+
     let report = Report {
         findings: findings.collect(),
         complaints: complaints.collect(),
         stats: analysis.stats,
+        unplaced,
     };
     serde_json::to_string_pretty(&report).expect("a report is plain data")
 }

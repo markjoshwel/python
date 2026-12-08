@@ -52,6 +52,15 @@ pub struct Complaint {
     pub message: String,
 }
 
+/// a call nothing is said about, since we couldn't tell what it calls
+#[derive(Clone, Debug)]
+pub struct Unplaced {
+    pub module: u32,
+    pub at: TextRange,
+    /// how the call reads: `thing.fetch()`
+    pub what: String,
+}
+
 /// what a place in the code raises, caught or not, for an editor's hover
 #[derive(Clone, Debug)]
 pub struct Site {
@@ -73,6 +82,7 @@ pub struct Stats {
 pub struct Analysis {
     pub findings: Vec<Finding>,
     pub complaints: Vec<Complaint>,
+    pub unplaced: Vec<Unplaced>,
     pub sites: Vec<Site>,
     /// what leaves each of the project's own functions
     pub leaves: BTreeMap<FnRef, Vec<Escaped>>,
@@ -300,6 +310,20 @@ pub fn analyse(world: &mut World) -> Analysis {
     }
 
     analysis.complaints.sort_by(|a, b| {
+        (&world.modules[a.module as usize].path, a.at.start())
+            .cmp(&(&world.modules[b.module as usize].path, b.at.start()))
+    });
+
+    analysis.unplaced = linker
+        .unplaced
+        .iter()
+        .map(|(function, at, what)| Unplaced {
+            module: function.module,
+            at: *at,
+            what: what.clone(),
+        })
+        .collect();
+    analysis.unplaced.sort_by(|a, b| {
         (&world.modules[a.module as usize].path, a.at.start())
             .cmp(&(&world.modules[b.module as usize].path, b.at.start()))
     });
