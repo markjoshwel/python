@@ -10,7 +10,7 @@ from pathlib import Path
 from sys import argv, stderr, stdin, stdout
 from typing import Callable, Generic, NoReturn, ParamSpec, TypeVar, cast
 
-__VERSION__ = "2026.5.15"
+__VERSION__ = "2026.12.9"
 
 
 T = TypeVar("T")
@@ -34,13 +34,15 @@ class Result(Generic[T]):
         `def __bool__(self) -> bool: ...`
             method for boolean comparison for exception safety
         `def get(self) -> T: ...`
-            method that raises or returns an error if the Result is erroneous
+            method that returns the result value or raises an error
         `def map(self, func: Callable[[T], U]) -> Result[U]: ...`
             method that maps the value when not erroneous
         `def bind(self, func: Callable[[T], Result[U]]) -> Result[U]: ...`
             method that binds to another Result-returning function
         `def cry(self, string: bool = False) -> str: ...`
-            method that returns the result value or raises an error
+            method that raises or returns an error if the Result is erroneous
+        `def wrap(default: R) -> Callable[[Callable[P, R]], Callable[P, Result[R]]]: ...`
+            decorator that makes a function return a Result instead of raising
 
     usage:
         ```python
@@ -97,7 +99,7 @@ class Result(Generic[T]):
         method for boolean comparison for easier exception handling
 
         returns: `bool`
-            that returns True if `self.error` is not None
+            True if `self.error` is None
         """
         return self.error is None
 
@@ -129,11 +131,11 @@ class Result(Generic[T]):
         """
         method that returns the result value or raises an error
 
-        returns: `T`
-            returns `self.value` if `self.error` is None
-
         raises: `BaseException`
             if `self.error` is not None
+
+        returns: `T`
+            returns `self.value` if `self.error` is None
         """
         if self.error is not None:
             raise self.error
@@ -171,7 +173,23 @@ class Result(Generic[T]):
 
     @staticmethod
     def wrap(default: R) -> Callable[[Callable[P, R]], Callable[P, "Result[R]"]]:
-        """decorator that wraps a non-Result-returning function to return a Result"""
+        """
+        decorator that makes a function return a Result instead of raising
+
+        arguments:
+            `default: R`
+                value the Result holds when the function raises
+
+        returns: `Callable[[Callable[P, R]], Callable[P, Result[R]]]`
+            the decorator
+
+        usage:
+            ```python
+            @Result.wrap(default=0)
+            def parse(text: str) -> int:
+                return int(text)
+            ```
+        """
 
         def result_decorator(func: Callable[P, R]) -> Callable[P, Result[R]]:
             @wraps(func)
@@ -187,9 +205,21 @@ class Result(Generic[T]):
 
 
 def _result_snippet() -> str:
+    """
+    the type variables and the Result class, as they are in this file
+
+    returns: `str`
+        the source, from the first type variable to the end of the class
+    """
+
     lines = Path(__file__).read_text(encoding="utf-8").splitlines()
-    snippet_lines = lines[15:186]
-    return "\n".join(snippet_lines)
+    start = lines.index('T = TypeVar("T")')
+    end = next(
+        index
+        for index, line in enumerate(lines)
+        if line.startswith("def _result_snippet")
+    )
+    return "\n".join(lines[start:end]).rstrip()
 
 
 def _add_imports(lines: list[str]) -> list[str]:
@@ -259,6 +289,7 @@ def _die(message: str | None = None) -> NoReturn:
 
 
 def cli() -> None:
+    """mares' command line, for inserting the Result class into a file"""
     args: list[str] = argv[1:]
     if not args:
         print("mares: error: missing command\n", file=stderr)

@@ -1,6 +1,6 @@
 [project]
 name = "mares"
-version = "2026.5.15"
+version = "2026.12.9"
 description = "mark's result class for safe value retrieval"
 readme = "README.md"
 authors = [
@@ -24,6 +24,11 @@ classifiers = [
 ]
 license = "Unlicense OR 0BSD"
 license-files = ["LICENCING", "LICENSE-0BSD", "UNLICENSE"]
+
+[project.urls]
+Documentation = "https://github.com/markjoshwel/python/tree/main/mares#readme"
+Repository = "https://github.com/markjoshwel/python/tree/main/mares"
+Issues = "https://github.com/markjoshwel/python/issues"
 
 [project.scripts]
 mares = "mares.mares:cli"

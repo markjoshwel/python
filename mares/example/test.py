@@ -8,6 +8,17 @@ from mares import Result
 
 
 def fetch_user_name(url: str) -> Result[str]:
+    """
+    the name in the json at a url
+
+    arguments:
+        `url: str`
+            where to fetch the json from
+
+    returns: `Result[str]`
+        the name, or what went wrong getting it
+    """
+
     def fetch_json(url: str) -> Result[dict[str, object]]:
         try:
             response = cast(

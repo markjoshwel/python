@@ -26,13 +26,61 @@ class Result(Generic[T]):
         `def __bool__(self) -> bool: ...`
             method for boolean comparison for exception safety
         `def get(self) -> T: ...`
-            method that raises or returns an error if the Result is erroneous
+            method that returns the result value or raises an error
         `def map(self, func: Callable[[T], U]) -> Result[U]: ...`
             method that maps the value when not erroneous
         `def bind(self, func: Callable[[T], Result[U]]) -> Result[U]: ...`
             method that binds to another Result-returning function
         `def cry(self, string: bool = False) -> str: ...`
-            method that returns the result value or raises an error
+            method that raises or returns an error if the Result is erroneous
+        `def wrap(default: R) -> Callable[[Callable[P, R]], Callable[P, Result[R]]]: ...`
+            decorator that makes a function return a Result instead of raising
+
+    usage:
+        ```python
+        # do something
+        def wrapped_read(path: str) -> Result[str]:
+            try:
+                with open(path, encoding="utf-8") as file:
+                    contents = file.read()
+            except Exception as exc:
+                # must pass a default value
+                return Result[str]("", error=exc)
+            else:
+                return Result[str](contents)
+
+        # call function and handle result
+        # and check if the result is erroneous
+        result = wrapped_read("some_file.txt")
+
+        if not result:
+            # .cry() raises the exception
+            # (or returns it as a string error message using string=True)
+            print(f"error: {result.cry()}")
+            exit()
+        else:
+            # .get() raises exception or returns value,
+            # but since we checked for errors this is safe
+            print(result.get())
+
+        # railway-oriented example
+        def parse_int(text: str) -> Result[int]:
+            try:
+                return Result[int](int(text.strip()))
+            except ValueError as exc:
+                return Result[int](0, error=exc)
+
+        chained = (
+            wrapped_read("some_file.txt")
+            .bind(parse_int)
+            .map(lambda value: value * 2)
+        )
+
+        if not chained:
+            print(f"error: {chained.cry()}")
+        else:
+            print(chained.get())
+        ```
     """
 
     value: T
@@ -43,7 +91,7 @@ class Result(Generic[T]):
         method for boolean comparison for easier exception handling
 
         returns: `bool`
-            that returns True if `self.error` is not None
+            True if `self.error` is None
         """
         return self.error is None
 
@@ -75,11 +123,11 @@ class Result(Generic[T]):
         """
         method that returns the result value or raises an error
 
-        returns: `T`
-            returns `self.value` if `self.error` is None
-
         raises: `BaseException`
             if `self.error` is not None
+
+        returns: `T`
+            returns `self.value` if `self.error` is None
         """
         if self.error is not None:
             raise self.error
@@ -117,7 +165,23 @@ class Result(Generic[T]):
 
     @staticmethod
     def wrap(default: R) -> Callable[[Callable[P, R]], Callable[P, "Result[R]"]]:
-        """decorator that wraps a non-Result-returning function to return a Result"""
+        """
+        decorator that makes a function return a Result instead of raising
+
+        arguments:
+            `default: R`
+                value the Result holds when the function raises
+
+        returns: `Callable[[Callable[P, R]], Callable[P, Result[R]]]`
+            the decorator
+
+        usage:
+            ```python
+            @Result.wrap(default=0)
+            def parse(text: str) -> int:
+                return int(text)
+            ```
+        """
 
         def result_decorator(func: Callable[P, R]) -> Callable[P, Result[R]]:
             @wraps(func)
@@ -162,5 +226,5 @@ pip install mares
 
 uv add mares
 
-uvx mares inject path/to/file.py
+uvx mares insert path/to/file.py  # replaces a line that's just `# mares`
 ```
