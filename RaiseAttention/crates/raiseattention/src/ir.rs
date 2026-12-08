@@ -92,7 +92,8 @@ pub enum Truth {
 pub struct Args {
     pub positional: u8,
     pub keywords: Vec<(String, Truth)>,
-    /// every argument is a literal constant, so the call can't be fed bad outside data
+    /// the first argument, if there is one, is a literal or an ALL_CAPS constant, so the
+    /// call can't be fed bad outside data
     pub literal: bool,
     /// the first argument is provably a number, not text
     pub numeric: bool,

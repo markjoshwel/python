@@ -212,6 +212,8 @@ pub struct Unlearnt {
     pub path: PathBuf,
     pub line: usize,
     pub message: String,
+    /// a glob that matches nothing, not a line
+    pub glob: bool,
 }
 
 pub struct World {
@@ -313,6 +315,7 @@ impl World {
                 path,
                 line,
                 message: format!("`{pattern}` in knowledge matches no file"),
+                glob: true,
             });
         }
 
@@ -515,6 +518,7 @@ fn learn(know: &mut Knowledge, path: &Path, package: Option<&str>, unlearnt: &mu
         path: path.into(),
         line,
         message,
+        glob: false,
     }));
 }
 

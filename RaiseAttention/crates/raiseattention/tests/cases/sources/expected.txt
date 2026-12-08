@@ -14,4 +14,5 @@ installed/Lib/site-packages/fetcher-raises/fetcher.pyras:4:1: can't read `fetche
 installed/Lib/site-packages/scanner-raises/scanner.pyras:4:1: `read_text` is any object's method, so scanner's knowledge can't speak for it
 pyproject.toml:5:1: `missing/*.pyras` in knowledge matches no file
 5 places let exceptions out uncaught
-5 lines of knowledge were left out
+4 lines of knowledge were left out
+1 knowledge glob matches no file

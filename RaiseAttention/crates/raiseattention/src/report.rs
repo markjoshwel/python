@@ -264,10 +264,20 @@ fn after(world: &World, analysis: &Analysis, stats: bool, unplaced: bool, out: &
         1 => writeln!(out, "1 silencer needs fixing"),
         silencers => writeln!(out, "{silencers} silencers need fixing"),
     };
-    let _ = match world.unlearnt.len() {
+    let globs = world
+        .unlearnt
+        .iter()
+        .filter(|unlearnt| unlearnt.glob)
+        .count();
+    let _ = match world.unlearnt.len() - globs {
         0 => Ok(()),
         1 => writeln!(out, "1 line of knowledge was left out"),
         lines => writeln!(out, "{lines} lines of knowledge were left out"),
+    };
+    let _ = match globs {
+        0 => Ok(()),
+        1 => writeln!(out, "1 knowledge glob matches no file"),
+        globs => writeln!(out, "{globs} knowledge globs match no file"),
     };
 
     if stats {
