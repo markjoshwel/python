@@ -1,4 +1,4 @@
 # zed builds extensions to webassembly, so this is the repository's toolchain plus that target
 [toolchain]
-channel = "1.94.0"
+channel = "1.100.1"
 targets = ["wasm32-wasip2"]

@@ -70,9 +70,9 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
 
 ## things that will bite
 
-- the ruff crates are pinned to `=0.0.4`, the last that builds on rust 1.94, and
-  `get-size2` is held at 0.10.1 in `Cargo.lock` because 0.10.3 doesn't build with them.
-  moving either means moving `rust-toolchain.toml` too
+- the ruff crates are pinned to one exact version, `=0.0.23`, because they make no
+  stability promise. 0.0.23 needs rust 1.98 or newer. moving them can mean moving
+  `rust-toolchain.toml` too, and `editors/zed/rust-toolchain.toml` keeps to the same rust
 - output has to be the same on every run. keep to `BTreeMap` and sorted vectors anywhere
   order can reach the output
 - the cases run with `external = false`, so nothing installed is read and they say the
