@@ -41,6 +41,8 @@ enum Val {
     ExtInstance(String),
     /// a container of these, as an annotation says
     Many(Box<Val>),
+    /// `super()` in a method of this class
+    Super(ClassRef),
     Unknown,
 }
 
@@ -451,8 +453,14 @@ impl<'w> Linker<'w> {
                 self.attr(base, name)
             }
             Expr::Call(callee) => {
-                let callee = self.eval(scope, callee);
-                self.result(callee)
+                let class = self.module(scope.module).funcs[scope.index as usize].class;
+                match (self.eval(scope, callee), class) {
+                    (Val::Ext(name), Some(class)) if name == "super" => Val::Super(ClassRef {
+                        module: scope.module,
+                        index: class,
+                    }),
+                    (callee, _) => self.result(callee),
+                }
             }
             Expr::Many(class) => {
                 let each = instance(self.eval(scope, class));
@@ -531,6 +539,28 @@ impl<'w> Linker<'w> {
                     Some(class) => Val::ExtInstance(class.into()),
                     None => Val::Ext(name),
                 }
+            }
+
+            // what the classes it inherits from have under the name, not the class itself
+            Val::Super(class) => {
+                let found = &self.module(class.module).classes[class.index as usize];
+                let scope = FnRef {
+                    module: class.module,
+                    index: found.scope,
+                };
+
+                for base in found.bases.clone() {
+                    match self.eval(scope, &base) {
+                        Val::Class(base) => match self.find(base, name) {
+                            Found::Method(method) => return Val::Func(method),
+                            Found::Ext(class) => return Val::Ext(format!("{class}.{name}")),
+                            Found::Attr(..) | Found::Nothing => {}
+                        },
+                        Val::Ext(base) => return Val::Ext(format!("{base}.{name}")),
+                        _ => {}
+                    }
+                }
+                Val::Unknown
             }
 
             Val::Func(_) | Val::Many(_) | Val::Unknown => Val::Unknown,
