@@ -58,6 +58,7 @@ pathlib.Path.{copy,copy_into,move,move_into}: OSError
 pathlib.Path.resolve: OSError if strict, RuntimeError before 3.13
 pathlib.Path.relative_to: ValueError?
 pathlib.Path.{with_name,with_suffix,with_stem}: ValueError?
+pathlib.PurePath.with_suffix: ValueError?
 pathlib.Path.{exists,is_file,is_dir,is_symlink,is_mount,is_absolute,absolute,joinpath,glob,rglob,match}: -
 pathlib.Path.{as_posix,as_uri,is_relative_to,is_junction,is_socket,is_fifo,is_block_device,is_char_device}: -
 pathlib.Path.cwd: -
@@ -224,13 +225,12 @@ threading.{Thread,Lock,RLock,Event,Condition,Semaphore,Timer,local}: -
 threading.Thread.{start,join,is_alive}: -
 concurrent.futures.Future.result: TimeoutError if timeout, concurrent.CancelledError?
 
-# the mined file reads a note of what used to be raised as the class being raised only
-# then. these still raise it, for other reasons or by another name, and 3.13's pathlib
-# raises UnsupportedOperation where it raised NotImplementedError
-pathlib.PurePath.with_suffix: ValueError?
-pathlib.{PosixPath,WindowsPath}: pathlib.UnsupportedOperation~, NotImplementedError before 3.13
+# what the mined file can't read: OleDLL's OSError is named as a class, not an exception,
+# recv_bytes' shares a sentence with "no longer", and a note naming what 3.13's pathlib
+# raises in NotImplementedError's place only dates NotImplementedError
 ctypes.OleDLL: OSError
 multiprocessing.connection.Connection.recv_bytes: EOFError, OSError
+pathlib.{PosixPath,WindowsPath}: pathlib.UnsupportedOperation~, NotImplementedError before 3.13
 
 # these call the functions they're handed there and then, so a handler around them
 # is a handler around those. anything else is taken to keep the function for later

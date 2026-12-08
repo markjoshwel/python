@@ -211,7 +211,7 @@ pub struct Knowledge {
     pub allow: BTreeSet<String>,
     /// callables that call the functions they're handed, there and then: `map`, `sorted`
     calls: HashSet<String>,
-    /// the standard library's top-level modules, as far as the mined file names them
+    /// modules that are always there to import: the standard library's
     standard: HashSet<String>,
 }
 
@@ -291,23 +291,12 @@ impl Knowledge {
             if let Some((line, error)) = knowledge.load(text, None).first() {
                 panic!("bundled {name}: line {line}: {error}");
             }
-
-            if *name == "stdlib-3.15.pyras" {
-                let named = (knowledge.spoken.iter())
-                    .chain(knowledge.bases.keys())
-                    .chain(knowledge.aliases.keys());
-                knowledge.standard = named
-                    .filter_map(|name| name.split_once('.'))
-                    .map(|(top, _)| top.to_string())
-                    .collect();
-            }
         }
 
         knowledge
     }
 
-    /// whether a module is in the standard library, so importing it can't fail. only
-    /// those the mined file names anything in are known to be
+    /// whether a module is in the standard library, so importing it can't fail
     pub fn standard(&self, module: &str) -> bool {
         let top = module.split('.').next().unwrap_or(module);
         self.standard.contains(top)
@@ -348,13 +337,14 @@ impl Knowledge {
             };
 
         match word {
-            "allow" | "calls" => {
+            "allow" | "calls" | "modules" => {
                 let names: Vec<String> = rest.split_whitespace().map(String::from).collect();
                 own(&names)?;
 
                 match word {
                     "allow" => self.allow.extend(names),
-                    _ => self.calls.extend(names),
+                    "calls" => self.calls.extend(names),
+                    _ => self.standard.extend(names),
                 }
             }
 
@@ -600,10 +590,13 @@ mod tests {
                  pathlib.Path.{parent,root} = pathlib.Path
                  duck read_text: pathlib.Path.read_text
                  requests.get: RequestException
+                 modules abc json
                  print: -",
             None,
         );
         assert!(left.is_empty());
+        assert!(knowledge.standard("abc") && knowledge.standard("json.decoder"));
+        assert!(!knowledge.standard("yaml"));
 
         assert_eq!(knowledge.raises("os.unlink").unwrap()[0].class, "OSError");
         assert_eq!(knowledge.raises("print").unwrap().len(), 0);

@@ -21,11 +21,20 @@ PAGE = """\
    :exc:`JSONDecodeError` will be raised.
 
    .. versionchanged:: 3.6
-      An :exc:`OSError` used to be raised.
+      A bad *cls* raises :exc:`TypeError`. Previously, an :exc:`OSError` was raised.
+
+   .. versionchanged:: 3.3
+      An :exc:`EnvironmentError` used to be raised, it is now an alias of :exc:`OSError`.
 
 .. function:: dumps(obj)
 
    Serialize *obj*. A :exc:`RecursionError` is no longer raised here.
+
+   .. versionchanged:: 3.10
+      No longer raises :exc:`OverflowError`.
+
+   .. versionchanged:: 3.11
+      Previously, :exc:`ValueError` was raised for a circular reference.
 
 .. class:: JSONDecoder(*, strict=True)
 
@@ -52,7 +61,9 @@ PAGE = """\
 def test_mine(tmp_path: Path) -> None:
     """
     what's said to be raised is found, and what's said not to be isn't. what a note
-    says used to be raised is found with the version it stopped at, unless it still is
+    says isn't raised any more, or was raised where another class is now, is found with
+    the version it stopped at, unless it still is. what a note only says was raised
+    before, or calls an alias now, isn't
 
     arguments:
         `tmp_path: Path`
@@ -67,13 +78,16 @@ def test_mine(tmp_path: Path) -> None:
             "json.JSONDecodeError": ("ValueError",),
             "ValueError": ("Exception",),
             "OSError": ("Exception",),
+            "TypeError": ("Exception",),
+            "OverflowError": ("ArithmeticError",),
         },
-        aliases={},
+        aliases={"EnvironmentError": "OSError"},
     )
 
     assert mine(tmp_path, classes) == {
         "json.loads": {"json.JSONDecodeError", "OSError before 3.6"},
         "json.load": {"json.JSONDecodeError", "OSError before 3.6"},
+        "json.dumps": {"OverflowError before 3.10"},
         "json.JSONDecoder": {"ValueError"},
         "json.JSONDecoder.decode": {"json.JSONDecodeError"},
         "open": {"OSError"},
@@ -93,15 +107,19 @@ def test_introspect() -> None:
 
 
 def test_render() -> None:
-    """a .pyras file has classes, then aliases, then raises, each sorted"""
+    """a .pyras file has the modules, then classes, then aliases, then raises, each sorted"""
 
     classes = Classes(
         bases={"b.Error": ("OSError",), "a.Error": ("b.Error", "ValueError")},
         aliases={"c.error": "b.Error"},
     )
-    text = render("3.15", classes, {"b.read": {"b.Error", "OSError"}, "a.read": {"a.Error"}})
+    text = render(
+        "3.15", ["sys", "abc"], classes, {"b.read": {"b.Error", "OSError"}, "a.read": {"a.Error"}}
+    )
 
-    assert text.splitlines()[6:] == [
+    assert text.splitlines()[7:] == [
+        "modules abc sys",
+        "",
         "class a.Error(b.Error, ValueError)",
         "class b.Error(OSError)",
         "",

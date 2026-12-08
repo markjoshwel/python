@@ -51,6 +51,7 @@ one thing per line. `#` starts a comment
 | `alias socket.timeout TimeoutError` | another name for a class |
 | `duck read_text: pathlib.Path.read_text` | a method name telling enough to go by, whatever it's called on |
 | `calls map filter sorted` | callables that call the functions they're given |
+| `modules abc contextlib` | modules that are always there, so a `lazy import` of one can't fail |
 | `allow click.ClickException` | classes something else catches for you |
 
 `os.{remove,unlink}: OSError` is both lines at once

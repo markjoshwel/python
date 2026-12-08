@@ -11,6 +11,7 @@ from pkgutil import walk_packages
 from re import Match, Pattern
 from re import compile as re_compile
 from sys import stderr, stdlib_module_names, version_info
+from textwrap import wrap
 from typing import NamedTuple, cast
 from warnings import simplefilter
 
@@ -67,10 +68,15 @@ DOESNT: Pattern[str] = re_compile(
     + r"|suppress|caught|catch|ignor|silently|used to|previously|subclass|alias|unless|handl"
 )
 
-# a sentence in a `versionchanged` note that says what used to be raised before that version
+# a sentence in a `versionchanged` note that says what used to be raised before that version,
+# and one that says it isn't any more. "no longer supported (RuntimeError is raised)" says
+# the opposite, so it's the raising that has to be no longer
 FORMERLY: Pattern[str] = re_compile(
     r"(?i)previously|formerly|used to|in (?:previous|earlier|older) versions"
 )
+NO_LONGER: Pattern[str] = re_compile(r"(?i)no longer (?:rais|caus|trigger|throw|propagat)")
+# a class that's another's alias now was never not raised, only renamed
+ALIAS: Pattern[str] = re_compile(r"(?i)alias")
 
 
 class Classes(NamedTuple):
@@ -241,6 +247,10 @@ def _formerly(changes: list[tuple[str, list[str]]], module: str, classes: Classe
     """
     the exceptions `versionchanged` notes say a callable raised before, as `Class before X.Y`
 
+    a note has to say the class isn't raised any more, or name another that's raised in its
+    place. one that only says it was raised before may mean it still is, for another reason
+    the description doesn't mention
+
     arguments:
         `changes: list[tuple[str, list[str]]]`
             (version, lines of the note) for each note nested in the callable's description
@@ -256,16 +266,29 @@ def _formerly(changes: list[tuple[str, list[str]]], module: str, classes: Classe
     formerly: set[str] = set()
 
     for version, note in changes:
+        former: set[str] = set()
+        gone: set[str] = set()
+        now: set[str] = set()
+
         for paragraph in "\n".join(note).split("\n\n"):
             for sentence in SENTENCE.split(" ".join(paragraph.split())):
-                if not (RAISES.search(sentence) and FORMERLY.search(sentence)):
+                if not RAISES.search(sentence) or ALIAS.search(sentence):
                     continue
 
-                found = (
-                    _resolve(match.group(1), module, classes)
+                found = {
+                    name
                     for match in EXCEPTION.finditer(sentence)
-                )
-                formerly.update(f"{name} before {version}" for name in found if name is not None)
+                    if (name := _resolve(match.group(1), module, classes)) is not None
+                }
+                if NO_LONGER.search(sentence):
+                    gone.update(found)
+                elif FORMERLY.search(sentence):
+                    former.update(found)
+                elif not DOESNT.search(sentence):
+                    now.update(found)
+
+        replaced: set[str] = former if now - former else set()
+        formerly.update(f"{name} before {version}" for name in gone | replaced)
 
     return formerly
 
@@ -430,13 +453,15 @@ def mine(documentation: Path, classes: Classes) -> dict[str, set[str]]:
     return mined
 
 
-def render(version: str, classes: Classes, mined: dict[str, set[str]]) -> str:
+def render(version: str, modules: list[str], classes: Classes, mined: dict[str, set[str]]) -> str:
     """
     write everything out as a .pyras file
 
     arguments:
         `version: str`
             the python version it's all from
+        `modules: list[str]`
+            the standard library's top-level modules
         `classes: Classes`
             the classes that exist
         `mined: dict[str, set[str]]`
@@ -450,10 +475,16 @@ def render(version: str, classes: Classes, mined: dict[str, set[str]]) -> str:
         f"# what python {version}'s standard library raises, by its own account",
         "#",
         "# written by standardstubber, so don't edit it: put corrections in curated.pyras,",
-        "# which is read after this. the classes come from importing every module, and",
-        "# the raises from every sentence of the documentation that says something's raised",
+        "# which is read after this. the modules are sys.stdlib_module_names, the classes",
+        "# come from importing every module, and the raises from every sentence of the",
+        "# documentation that says something's raised",
         "",
     ]
+
+    lines.extend(
+        f"modules {line}" for line in wrap(" ".join(sorted(modules)), 92, break_on_hyphens=False)
+    )
+    lines.append("")
 
     lines.extend(
         f"class {name}({', '.join(bases)})"
@@ -503,7 +534,7 @@ def main() -> int:
         return 2
 
     classes = introspect()
-    text = render(version, classes, mine(documentation, classes))
+    text = render(version, sorted(stdlib_module_names), classes, mine(documentation, classes))
 
     if output is None:
         print(text, end="")

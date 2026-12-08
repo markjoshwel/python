@@ -7,6 +7,9 @@ import contextlib
 lazy import settings
 lazy from settings import TEXT
 lazy import json
+lazy import abc
+lazy import warnings
+lazy from contextlib import nullcontext
 
 # python won't have a lazy import in a try, but it will in a with, and this catches nothing
 with contextlib.suppress(ImportError):
@@ -54,3 +57,10 @@ def tolerant(text: str) -> str:
 def decode(text: str) -> object:
     # json is in the standard library, so importing it can't fail
     return json.loads(text)
+
+
+def plain() -> object:
+    # and so are these, though the standard library's documentation raises nothing from them
+    warnings.warn("plain")
+    with nullcontext():
+        return abc.ABC

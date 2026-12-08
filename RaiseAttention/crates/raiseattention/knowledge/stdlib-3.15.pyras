@@ -1,8 +1,39 @@
 # what python 3.15's standard library raises, by its own account
 #
 # written by standardstubber, so don't edit it: put corrections in curated.pyras,
-# which is read after this. the classes come from importing every module, and
-# the raises from every sentence of the documentation that says something's raised
+# which is read after this. the modules are sys.stdlib_module_names, the classes
+# come from importing every module, and the raises from every sentence of the
+# documentation that says something's raised
+
+modules __future__ _abc _aix_support _android_support _apple_support _ast _ast_unparse _asyncio
+modules _bisect _blake2 _bz2 _codecs _codecs_cn _codecs_hk _codecs_iso2022 _codecs_jp _codecs_kr
+modules _codecs_tw _collections _collections_abc _colorize _compat_pickle _contextvars _csv _ctypes
+modules _curses _curses_panel _datetime _dbm _decimal _elementtree _frozen_importlib
+modules _frozen_importlib_external _functools _gdbm _hashlib _heapq _hmac _imp _interpchannels
+modules _interpqueues _interpreters _io _ios_support _json _locale _lsprof _lzma _markupbase
+modules _math_integer _md5 _multibytecodec _multiprocessing _opcode _opcode_metadata _operator
+modules _osx_support _overlapped _pickle _posixshmem _posixsubprocess _py_abc _py_warnings
+modules _pydatetime _pydecimal _pyio _pylong _pyrepl _queue _random _remote_debugging _scproxy _sha1
+modules _sha2 _sha3 _signal _sitebuiltins _socket _sqlite3 _sre _ssl _stat _statistics _string
+modules _strptime _struct _suggestions _symtable _sysconfig _thread _threading_local _tkinter
+modules _tokenize _tracemalloc _types _typing _uuid _warnings _weakref _weakrefset _winapi _wmi
+modules _zoneinfo _zstd abc annotationlib antigravity argparse array ast asyncio atexit base64 bdb
+modules binascii bisect builtins bz2 cProfile calendar cmath cmd code codecs codeop collections
+modules colorsys compileall compression concurrent configparser contextlib contextvars copy copyreg
+modules csv ctypes curses dataclasses datetime dbm decimal difflib dis doctest email encodings
+modules ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools
+modules gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http
+modules idlelib imaplib importlib inspect io ipaddress itertools json keyword linecache locale
+modules logging lzma mailbox marshal math mimetypes mmap modulefinder msvcrt multiprocessing netrc
+modules nt ntpath nturl2path numbers opcode operator optparse os pathlib pdb pickle pickletools
+modules pkgutil platform plistlib poplib posix posixpath pprint profile profiling pstats pty pwd
+modules py_compile pyclbr pydoc pydoc_data pyexpat queue quopri random re readline reprlib resource
+modules rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtplib
+modules socket socketserver sqlite3 ssl stat statistics string stringprep struct subprocess symtable
+modules sys sysconfig syslog tabnanny tarfile tempfile termios textwrap this threading time timeit
+modules tkinter token tokenize tomllib trace traceback tracemalloc tty turtle turtledemo types
+modules typing unicodedata unittest urllib uuid venv warnings wave weakref webbrowser winreg
+modules winsound wsgiref xml xmlrpc zipapp zipfile zipimport zlib zoneinfo
 
 class ArithmeticError(Exception)
 class AssertionError(Exception)
@@ -517,7 +548,7 @@ collections.deque.insert: IndexError
 collections.deque.pop: IndexError
 collections.deque.popleft: IndexError
 collections.deque.remove: ValueError
-compile: SyntaxError, TypeError before 3.5
+compile: SyntaxError
 compileall.compile_dir: ValueError
 complex: ValueError
 compression.zstd.ZstdCompressor.set_pledged_input_size: ValueError, compression.ZstdError
@@ -547,7 +578,6 @@ csv.DictWriter: ValueError
 csv.get_dialect: csv.Error
 csv.unregister_dialect: csv.Error
 ctypes.CDLL: OSError
-ctypes.OleDLL: OSError before 3.3
 ctypes._CData.from_buffer: ValueError
 ctypes._CData.from_buffer_copy: ValueError
 ctypes._Pointer: TypeError
@@ -661,7 +691,7 @@ importlib.abc.MetaPathFinder.discover: ValueError
 importlib.abc.PathEntryFinder.discover: ValueError
 importlib.abc.ResourceLoader.get_data: OSError
 importlib.abc.SourceLoader: NotImplementedError
-importlib.abc.SourceLoader.set_data: PermissionError
+importlib.abc.SourceLoader.set_data: NotImplementedError before 3.4, PermissionError
 importlib.machinery.FileFinder.path_hook: ImportError
 importlib.machinery.NamespacePath: ModuleNotFoundError
 importlib.metadata.PackagePath.locate: NotImplementedError
@@ -788,7 +818,7 @@ multiprocessing.Semaphore.get_value: NotImplementedError
 multiprocessing.SimpleQueue.empty: OSError
 multiprocessing.connection.Client: multiprocessing.AuthenticationError
 multiprocessing.connection.Connection.recv: EOFError
-multiprocessing.connection.Connection.recv_bytes: EOFError, OSError before 3.3
+multiprocessing.connection.Connection.recv_bytes: EOFError
 multiprocessing.connection.Connection.recv_bytes_into: EOFError, multiprocessing.BufferTooShort
 multiprocessing.connection.Connection.send: ValueError
 multiprocessing.connection.Connection.send_bytes: ValueError
@@ -877,7 +907,6 @@ pathlib.Path.unlink: FileNotFoundError
 pathlib.PosixPath: NotImplementedError before 3.13
 pathlib.PurePath.match: ValueError
 pathlib.PurePath.relative_to: ValueError
-pathlib.PurePath.with_suffix: ValueError before 3.14
 pathlib.WindowsPath: NotImplementedError before 3.13
 pickle.PickleBuffer.raw: BufferError
 pickle.Unpickler.persistent_load: pickle.UnpicklingError
@@ -1061,7 +1090,8 @@ urllib.parse.urlencode: TypeError
 urllib.parse.urlsplit: ValueError
 urllib.request.DataHandler.data_open: ValueError
 urllib.request.UnknownHandler.unknown_open: urllib.URLError
-urllib.request.url2pathname: urllib.URLError
+urllib.request.pathname2url: OSError before 3.14
+urllib.request.url2pathname: OSError before 3.14, urllib.URLError
 urllib.request.urlopen: urllib.URLError
 urllib.request.urlretrieve: urllib.ContentTooShortError
 uuid.UUID: TypeError

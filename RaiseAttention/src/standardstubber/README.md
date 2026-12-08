@@ -19,6 +19,7 @@ without `-o` it prints the file instead
 
 ## what it does
 
+- **the modules** are `sys.stdlib_module_names`, so importing one can't fail
 - **the classes** come from importing every standard library module and noting each
   exception class, its bases, and the other names it goes by (`socket.timeout` is
   `TimeoutError`)
@@ -26,6 +27,10 @@ without `-o` it prints the file instead
   every function, method and class described there, each sentence that says something
   is raised and names it with an `:exc:` role counts. sentences that say it's no longer
   raised, or caught, or raised instead of something else, don't
+- **what used to be raised** comes from `versionchanged` notes, as `before 3.13`, but
+  only where a note says it's no longer raised, or names what's raised in its place. a
+  note that only says it was raised before may mean it still is, and one that says it's
+  an alias now says it was only renamed
 
 the documentation says a lot about `TypeError` and `ValueError` on bad arguments, and
 not always what matters. so the mined file is the floor, and
