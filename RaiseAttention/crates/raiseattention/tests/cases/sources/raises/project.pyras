@@ -1,0 +1,3 @@
+# the project's own word beats the packages', and its configuration beats this
+fetcher.close: -
+scanner.scan: scanner.ScanError, TimeoutError

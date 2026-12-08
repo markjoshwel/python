@@ -44,6 +44,8 @@ pub struct Config {
     pub external: bool,
     pub venv: Option<PathBuf>,
     pub overrides: Vec<Override>,
+    /// globs of the project's own .pyras files, from the project root
+    pub knowledge: Vec<String>,
     /// what callables raise, written as in a .pyras file: `"pkg.fetch" = "FetchError"`
     pub raises: BTreeMap<String, String>,
     /// the oldest python the project runs on: `python = "3.11"`, or else the lower bound
@@ -84,6 +86,7 @@ impl Default for Config {
             external: true,
             venv: None,
             overrides: Vec::new(),
+            knowledge: Vec::new(),
             raises: BTreeMap::new(),
             python: None,
         }
@@ -203,10 +206,20 @@ const TESTS: &[&str] = &[
 /// how far from the project's own code we'll read installed source
 const MAX_DEPTH: u8 = 6;
 
+/// a line of a .pyras file that was left out, and why
+#[derive(Clone, Debug)]
+pub struct Unlearnt {
+    pub path: PathBuf,
+    pub line: usize,
+    pub message: String,
+}
+
 pub struct World {
     pub root: PathBuf,
     pub config: Config,
     pub know: Knowledge,
+    /// lines of the installed packages' and the project's .pyras files that were left out
+    pub unlearnt: Vec<Unlearnt>,
     pub modules: Vec<Rc<Module>>,
     /// how many of the modules are the project's own. they come first
     pub own: usize,
@@ -229,24 +242,28 @@ impl World {
         open: &HashMap<PathBuf, String>,
         cache: Cache,
     ) -> Result<World, String> {
+        // what's known, later winning: bundled, then a package's `-raises` folder, then its
+        // own raises.pyras, then the project's files, then its configuration
+        let site = site_packages(root, &config);
         let mut know = Knowledge::bundled();
-        for (name, raises) in &config.raises {
-            know.know(
-                name,
-                parse_raises(raises).map_err(|error| format!("raises: \"{name}\": {error}"))?,
-            );
+        let mut unlearnt = Vec::new();
+        if config.external {
+            for (path, package) in installed_knowledge(&site) {
+                learn(&mut know, &path, Some(&package), &mut unlearnt);
+            }
         }
-        know.allow.extend(config.allow.iter().cloned());
 
         let mut overrides = Vec::new();
         for entry in &config.overrides {
             overrides.push((globs(&entry.paths)?, entry.level));
         }
+        let knowledge = globs(&config.knowledge)?;
 
         let mut world = World {
             root: root.into(),
-            site: site_packages(root, &config),
+            site,
             know,
+            unlearnt,
             modules: Vec::new(),
             own: 0,
             names: HashMap::new(),
@@ -261,6 +278,7 @@ impl World {
         }
         let exclude = globs(&exclude)?;
         let mut paths = Vec::new();
+        let mut known = Vec::new();
 
         for entry in ignore::WalkBuilder::new(root).build().flatten() {
             let path = entry.path();
@@ -270,9 +288,23 @@ impl World {
                 && !exclude.is_match(relative)
             {
                 paths.push(path.to_path_buf());
+            } else if path.is_file() && knowledge.is_match(relative) {
+                known.push(path.to_path_buf());
             }
         }
         paths.sort();
+        known.sort();
+
+        for path in known {
+            learn(&mut world.know, &path, None, &mut world.unlearnt);
+        }
+        for (name, raises) in &world.config.raises {
+            world.know.know(
+                name,
+                parse_raises(raises).map_err(|error| format!("raises: \"{name}\": {error}"))?,
+            );
+        }
+        world.know.allow.extend(world.config.allow.iter().cloned());
 
         for path in paths {
             let source = match open.get(&path) {
@@ -430,6 +462,65 @@ fn module_names(root: &Path, path: &Path) -> (String, Option<String>) {
 
         (by_package, alias)
     }
+}
+
+/// read a .pyras file over what's known, noting the lines left out
+fn learn(know: &mut Knowledge, path: &Path, package: Option<&str>, unlearnt: &mut Vec<Unlearnt>) {
+    let left = match std::fs::read_to_string(path) {
+        Ok(text) => know.load(&text, package),
+        Err(error) => vec![(1, error.to_string())],
+    };
+
+    unlearnt.extend(left.into_iter().map(|(line, message)| Unlearnt {
+        path: path.into(),
+        line,
+        message,
+    }));
+}
+
+/// the .pyras files installed packages bring, in the order they're read, each with the
+/// package it may speak for: every `<package>-raises/*.pyras`, then every
+/// `<package>/raises.pyras`, so a package's own word beats one written for it
+fn installed_knowledge(site: &[PathBuf]) -> Vec<(PathBuf, String)> {
+    let mut written_for = Vec::new();
+    let mut own = Vec::new();
+
+    // the standard library's directory is in `site` too, and has no packages' knowledge
+    for directory in site.iter().filter(|site| site.ends_with("site-packages")) {
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            continue;
+        };
+        let mut folders: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        folders.retain(|folder| folder.is_dir());
+        folders.sort();
+
+        for folder in folders {
+            let name = folder
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+
+            if let Some(package) = name.strip_suffix("-raises") {
+                let Ok(entries) = std::fs::read_dir(&folder) else {
+                    continue;
+                };
+                let mut files: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+                files.retain(|file| {
+                    file.extension()
+                        .is_some_and(|extension| extension == "pyras")
+                });
+                files.sort();
+
+                written_for.extend(files.into_iter().map(|file| (file, package.to_string())));
+            } else if folder.join("raises.pyras").is_file() {
+                own.push((folder.join("raises.pyras"), name));
+            }
+        }
+    }
+
+    written_for.extend(own);
+    written_for
 }
 
 /// where installed source is: the virtual environment's site-packages, then its python's standard library

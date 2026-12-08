@@ -1,0 +1,48 @@
+# databricks-sdk (read from 0.172.0): the workspace client, and the database, postgres,
+# current user and files apis reached through it. list_* methods are generators that
+# raise only once iterated, so they're left to the source. other apis make their
+# requests the same way, and are still read from the source
+
+# with no credentials in its arguments, the environment or ~/.databrickscfg, or ones that
+# don't work, it's a ValueError. a config file that doesn't parse gets out as is
+databricks.WorkspaceClient: ValueError!, configparser.Error
+
+# every request goes through ApiClient.do. a failed response is a DatabricksError, an
+# OSError, and so is a requests error it doesn't retry. 429 and 503 are retried, and what
+# still fails at the deadline, 300 seconds by default, is a TimeoutError. with oauth, a
+# token refresh the server refuses is a ValueError
+databricks.DatabaseAPI.{create_database_catalog,create_database_instance,create_database_instance_and_wait,create_database_instance_role,create_database_table,create_synced_database_table,delete_database_catalog,delete_database_instance,delete_database_instance_role,delete_database_table,delete_synced_database_table,find_database_instance_by_uid,generate_database_credential,get_database_catalog,get_database_instance,get_database_instance_role,get_database_table,get_synced_database_table,update_database_catalog,update_database_instance,update_synced_database_table,wait_get_database_instance_database_available}: databricks.DatabricksError, requests.RequestException, TimeoutError, ValueError?
+databricks.PostgresAPI.{acknowledge_assessment_warnings,assess_migration,create_branch,create_catalog,create_cdf_config,create_data_api,create_database,create_endpoint,create_migration,create_project,create_role,create_snapshot,create_synced_table,delete_branch,delete_catalog,delete_cdf_config,delete_data_api,delete_database,delete_endpoint,delete_migration,delete_project,delete_role,delete_snapshot,delete_synced_table,generate_database_credential,get_assessment,get_branch,get_catalog,get_cdf_config,get_cdf_status,get_data_api,get_database,get_endpoint,get_migration,get_operation,get_project,get_role,get_snapshot,get_snapshot_schedule,get_synced_table,reveal_role_password,start_migration,undelete_branch,undelete_migration,undelete_project,update_branch,update_data_api,update_database,update_endpoint,update_migration,update_project,update_role,update_snapshot_schedule}: databricks.DatabricksError, requests.RequestException, TimeoutError, ValueError?
+databricks.CurrentUserAPI.me: databricks.DatabricksError, requests.RequestException, TimeoutError, ValueError?
+databricks.FilesAPI.{create_directory,delete,delete_directory,download,get_directory_metadata,get_metadata,upload}: databricks.DatabricksError, requests.RequestException, TimeoutError, ValueError?
+
+# FilesExt moves data over presigned urls and other hosts before the workspace, each
+# with its own retries. three failed tries on a host other than the workspace is a
+# RuntimeError, and an answer it can't use is a ValueError
+databricks.FilesExt.{download,upload}: databricks.DatabricksError, requests.RequestException, TimeoutError, RuntimeError!, ValueError?
+databricks.FilesExt.{download_to,upload_from}: databricks.DatabricksError, requests.RequestException, OSError, RuntimeError!, ValueError?
+
+# DatabricksError subclasses IOError
+class databricks.DatabricksError(OSError)
+class databricks.BadRequest(databricks.DatabricksError)
+class databricks.Unauthenticated(databricks.DatabricksError)
+class databricks.PermissionDenied(databricks.DatabricksError)
+class databricks.NotFound(databricks.DatabricksError)
+class databricks.ResourceConflict(databricks.DatabricksError)
+class databricks.TooManyRequests(databricks.DatabricksError)
+class databricks.Cancelled(databricks.DatabricksError)
+class databricks.InternalError(databricks.DatabricksError)
+class databricks.NotImplemented(databricks.DatabricksError)
+class databricks.TemporarilyUnavailable(databricks.DatabricksError)
+class databricks.DeadlineExceeded(databricks.DatabricksError)
+class databricks.InvalidState(databricks.BadRequest)
+class databricks.InvalidParameterValue(databricks.BadRequest)
+class databricks.ResourceDoesNotExist(databricks.NotFound)
+class databricks.Aborted(databricks.ResourceConflict)
+class databricks.AlreadyExists(databricks.ResourceConflict)
+class databricks.ResourceAlreadyExists(databricks.ResourceConflict)
+class databricks.ResourceExhausted(databricks.TooManyRequests)
+class databricks.RequestLimitExceeded(databricks.TooManyRequests)
+class databricks.Unknown(databricks.InternalError)
+class databricks.DataLoss(databricks.InternalError)
+class databricks.PrivateLinkValidationError(databricks.PermissionDenied)

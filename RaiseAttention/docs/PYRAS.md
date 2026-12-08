@@ -1,16 +1,38 @@
 # .pyras files
 
 a `.pyras` file says what callables raise, for code RaiseAttention can't read or
-shouldn't trust its reading of. two are built in, from
-[`crates/raiseattention/knowledge`](../crates/raiseattention/knowledge):
+shouldn't trust its reading of. they're read from five places, and for the same name a
+later one replaces an earlier one:
 
-- `stdlib-3.15.pyras` is written by [standardstubber](../src/standardstubber), so don't
-  edit it
-- `curated.pyras` is written by hand and read after it, so an entry there replaces the
-  mined one of the same name
+1. the ones built in, from [`crates/raiseattention/knowledge`](../crates/raiseattention/knowledge)
+   - `stdlib-3.15.pyras` is written by [standardstubber](../src/standardstubber), so
+     don't edit it
+   - `curated.pyras` is the standard library by hand, read after it
+   - `packages/<package>.pyras` is other packages by hand, read with it
+2. a `<package>-raises/` folder of `.pyras` files in site-packages, for a package that
+   ships none of its own. it's what a `-stubs` package is to a type checker
+3. `raises.pyras` in the installed package's own folder, where it'd keep its `py.typed`
+4. the project's own, by globs from its root: `knowledge = ["raises/*.pyras"]`
+5. `[tool.raiseattention.raises]` in the configuration, where the key is a name and the
+   value is what would follow the colon
 
-a project adds its own under `[tool.raiseattention.raises]`, where the key is a name and
-the value is what would follow the colon
+```text
+.venv/lib/python3.13/site-packages/
+  keys/
+    __init__.py
+    raises.pyras        keys' own
+  scanner-raises/
+    scanner.pyras       written for scanner by someone else
+```
+
+2 and 3 are read when installed packages are, which is unless `external = false` or
+`--no-external`. a file there speaks only for its own package: `keys.fetch`,
+`class keys.KeysError(OSError)`, `allow keys.KeysError`. a line that names anything else
+is left out, since a package mustn't be able to silence another's exceptions, and so is a
+`duck` line, since a method's name is anyone's
+
+a line that's left out, or can't be read, is told with its file and line, and the rest of
+the file is still read. like an ignore that stops nothing, it fails `check`
 
 ## lines
 
@@ -38,6 +60,9 @@ one thing per line. `#` starts a comment
   lives: `json.JSONDecodeError`, `requests.HTTPError`, a bare `OSError` for a builtin
 - an entry speaks for its name, and the source isn't read for it. where a package has
   any entries, the rest of it is still read
+- but a class with an entry for any of its methods is known from its entries alone,
+  however it's imported, so give each of its methods a line. name it by the module it's
+  defined in, `keys.client.Client.fetch`, which is where `from keys import Client` leads
 
 ## what's raised
 
@@ -90,3 +115,7 @@ pathlib.Path.resolve: OSError if strict, RuntimeError before 3.13
 the boundary with the world: files, processes, the network, and parsing what came from
 any of them. [MODEL.md](MODEL.md) has why. an entry that says a function raises
 `TypeError` when it's given the wrong type is true and tells nobody anything
+
+for a package, take each fact from its source or its documentation, and say which
+version it was read from, as [`packages/jwt.pyras`](../crates/raiseattention/knowledge/packages/jwt.pyras)
+does

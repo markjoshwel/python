@@ -1,0 +1,5 @@
+# pillow
+
+# its documentation's OSError is for a file. it's also how an encoder fails, which with
+# a buffer in memory is a mode it can't write, and that's the program's doing
+PIL.Image.Image.save: OSError unless memory, ValueError?, KeyError?

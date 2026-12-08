@@ -1,7 +1,8 @@
-# what we know better than the documentation and the source
+# what we know of the standard library better than its documentation and its source
 #
 # read after stdlib-3.15.pyras, so an entry here replaces the mined one of the same
-# name. docs/PYRAS.md explains the format. in short:
+# name. other packages have a file each in packages/. docs/PYRAS.md explains the
+# format. in short:
 #
 #   name: Class, Class if keyword|outside, Class unless keyword|count|literal|numeric|memory,
 #         Class before 3.13 (only on pythons older than that, if the project supports one)
@@ -254,67 +255,4 @@ platform.{system,machine,node,release,python_version,platform}: -
 mimetypes.{guess_type,guess_extension,guess_file_type}: -
 locale.setlocale: locale.Error
 gettext.translation: OSError
-
-
-# packages that are better told than read
-
-# what its source raises is mostly about patterns and parsers it was handed, which here
-# are written in the call
-bs4.BeautifulSoup: bs4.ParserRejectedMarkup?
-bs4.{Tag,BeautifulSoup}.{find_all,find,select,select_one,get_text,get,find_parent,find_parents}: -
-
 difflib.get_close_matches: -
-
-# its documentation's OSError is for a file. it's also how an encoder fails, which with
-# a buffer in memory is a mode it can't write, and that's the program's doing
-PIL.Image.Image.save: OSError unless memory, ValueError?, KeyError?
-
-# uvicorn turns what goes wrong at start-up into a message and an exit. what gets out
-# is from files it's given
-uvicorn.Config: OSError if log_config, json.JSONDecodeError if log_config
-uvicorn.run: OSError if log_config, json.JSONDecodeError if log_config, OSError if ssl_certfile, ssl.SSLError if ssl_certfile
-uvicorn.Server.run: -
-
-tomlkit.{parse,loads}: tomlkit.ParseError
-class tomlkit.TOMLKitError(Exception)
-class tomlkit.ParseError(ValueError, tomlkit.TOMLKitError)
-
-requests.{get,post,put,patch,delete,head,options,request}: requests.RequestException
-requests.Session.{get,post,put,patch,delete,head,options,request,send}: requests.RequestException
-requests.{get,post,put,patch,delete,head,options,request} -> requests.Response
-requests.Session.{get,post,put,patch,delete,head,options,request,send} -> requests.Response
-requests.{Session,session}: -
-requests.session -> requests.Session
-requests.Response.raise_for_status: requests.HTTPError
-requests.Response.json: requests.JSONDecodeError
-class requests.RequestException(OSError)
-class requests.HTTPError(requests.RequestException)
-class requests.ConnectionError(requests.RequestException)
-class requests.Timeout(requests.RequestException)
-class requests.ConnectTimeout(requests.ConnectionError, requests.Timeout)
-class requests.ReadTimeout(requests.Timeout)
-class requests.TooManyRedirects(requests.RequestException)
-class requests.InvalidJSONError(requests.RequestException)
-class requests.JSONDecodeError(requests.InvalidJSONError, json.JSONDecodeError)
-
-httpx.{get,post,put,patch,delete,head,options,request,stream}: httpx.HTTPError
-httpx.Client.{get,post,put,patch,delete,head,options,request,send,stream}: httpx.HTTPError
-httpx.AsyncClient.{get,post,put,patch,delete,head,options,request,send,stream}: httpx.HTTPError
-httpx.{get,post,put,patch,delete,head,options,request} -> httpx.Response
-httpx.Client.{get,post,put,patch,delete,head,options,request,send} -> httpx.Response
-httpx.AsyncClient.{get,post,put,patch,delete,head,options,request,send} -> httpx.Response
-httpx.{Client,AsyncClient}: -
-httpx.Response.raise_for_status: httpx.HTTPStatusError
-httpx.Response.json: json.JSONDecodeError
-class httpx.HTTPStatusError(httpx.HTTPError)
-class httpx.RequestError(httpx.HTTPError)
-class httpx.TransportError(httpx.RequestError)
-class httpx.TimeoutException(httpx.TransportError)
-class httpx.ConnectError(httpx.TransportError)
-
-
-# exceptions a framework catches by itself, so they may escape
-
-allow fastapi.HTTPException starlette.HTTPException fastapi.RequestValidationError fastapi.WebSocketDisconnect
-allow starlette.WebSocketDisconnect click.ClickException click.Abort click.Exit typer.Exit typer.Abort
-allow django.Http404 django.PermissionDenied django.SuspiciousOperation flask.HTTPException werkzeug.HTTPException

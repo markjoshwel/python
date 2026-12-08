@@ -148,7 +148,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 }
             );
 
-            let clean = analysis.findings.is_empty() && analysis.complaints.is_empty();
+            let clean = analysis.findings.is_empty()
+                && analysis.complaints.is_empty()
+                && world.unlearnt.is_empty();
             Ok(if clean {
                 ExitCode::SUCCESS
             } else {

@@ -1,0 +1,5 @@
+# tomlkit
+
+tomlkit.{parse,loads}: tomlkit.ParseError
+class tomlkit.TOMLKitError(Exception)
+class tomlkit.ParseError(ValueError, tomlkit.TOMLKitError)

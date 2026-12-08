@@ -1,0 +1,6 @@
+# uvicorn turns what goes wrong at start-up into a message and an exit. what gets out
+# is from files it's given
+
+uvicorn.Config: OSError if log_config, json.JSONDecodeError if log_config
+uvicorn.run: OSError if log_config, json.JSONDecodeError if log_config, OSError if ssl_certfile, ssl.SSLError if ssl_certfile
+uvicorn.Server.run: -

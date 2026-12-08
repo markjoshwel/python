@@ -1,0 +1,21 @@
+# pydantic (read from 2.14.4, with pydantic_core 2.50.5): validating data from outside
+# raises ValidationError. misuse, like PydanticUserError or a schema that can't be
+# built, is the program's own doing
+
+class pydantic.ValidationError(ValueError)
+alias pydantic_core.ValidationError pydantic.ValidationError
+
+# a model built from a python object may be the program's own data or a request's.
+# fastapi validates its own settings this way as it starts. one built from keyword
+# arguments is nearly always the program's own, so it's left unsaid
+pydantic.BaseModel.model_validate: pydantic.ValidationError?
+pydantic.TypeAdapter.validate_python: pydantic.ValidationError?
+# text is parsed, and text comes from outside
+pydantic.BaseModel.{model_validate_json,model_validate_strings}: pydantic.ValidationError
+pydantic.TypeAdapter.{validate_json,validate_strings}: pydantic.ValidationError
+
+# deprecated since 2.0, still called by older code. parse_file reads the file and
+# decodes it itself, and nothing wraps what that raises
+pydantic.BaseModel.{parse_obj,validate,from_orm}: pydantic.ValidationError?
+pydantic.BaseModel.parse_raw: pydantic.ValidationError
+pydantic.BaseModel.parse_file: OSError, UnicodeDecodeError, json.JSONDecodeError, pydantic.ValidationError

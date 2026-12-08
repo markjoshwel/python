@@ -1,0 +1,24 @@
+# psutil (read from 7.2.2) on linux and macos. its platform modules turn the os's errors
+# about a process into NoSuchProcess, ZombieProcess and AccessDenied, so what gets out of
+# a Process is those, not the OSError its reads of /proc and the kernel look like
+
+class psutil.Error(Exception)
+class psutil.NoSuchProcess(psutil.Error)
+class psutil.ZombieProcess(psutil.NoSuchProcess)
+class psutil.AccessDenied(psutil.Error)
+class psutil.TimeoutExpired(psutil.Error)
+
+# a pid that's gone or out of range. a zombie, or one it may not read, still makes one.
+# with no pid it's this process, which can't be gone, but no guard can say so
+psutil.Process: psutil.NoSuchProcess
+
+# each asks the os about a process that can exit, or belong to someone else, at any time
+psutil.Process.{ppid,name,exe,cmdline,status,username,create_time,cwd,nice,uids,gids,terminal}: psutil.NoSuchProcess, psutil.AccessDenied
+psutil.Process.{num_fds,io_counters,ionice,rlimit,cpu_affinity,cpu_num,environ,num_handles,num_ctx_switches,num_threads,threads}: psutil.NoSuchProcess, psutil.AccessDenied
+psutil.Process.{cpu_percent,cpu_times,memory_info,memory_full_info,memory_percent,memory_maps,open_files,net_connections,connections}: psutil.NoSuchProcess, psutil.AccessDenied
+psutil.Process.{parent,parents,children}: psutil.NoSuchProcess, psutil.AccessDenied
+psutil.Process.{send_signal,suspend,resume,terminate,kill}: psutil.NoSuchProcess, psutil.AccessDenied
+# a zombie or a denied attribute becomes ad_value
+psutil.Process.as_dict: psutil.NoSuchProcess
+# one already gone returns at once
+psutil.Process.wait: psutil.TimeoutExpired if timeout

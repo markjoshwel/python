@@ -1,0 +1,5 @@
+# beautifulsoup4: what its source raises is mostly about patterns and parsers it was
+# handed, which here are written in the call
+
+bs4.BeautifulSoup: bs4.ParserRejectedMarkup?
+bs4.{Tag,BeautifulSoup}.{find_all,find,select,select_one,get_text,get,find_parent,find_parents}: -

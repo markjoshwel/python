@@ -1,0 +1,7 @@
+[tool.raiseattention]
+venv = "installed"
+exclude = ["installed/**"]
+knowledge = ["raises/*.pyras"]
+
+[tool.raiseattention.raises]
+"scanner.scan" = "scanner.ScanError"

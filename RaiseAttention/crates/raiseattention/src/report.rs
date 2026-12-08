@@ -20,8 +20,13 @@ const LINKS: usize = 5;
 /// the path of a module from the project's root, if it's under it. written with `/` on
 /// every platform, so a report reads the same on windows
 pub fn relative(world: &World, module: &Module) -> String {
-    let Ok(path) = module.path.strip_prefix(&world.root) else {
-        return module.path.to_string_lossy().into_owned();
+    shown(world, &module.path)
+}
+
+/// a path from the project's root, if it's under it, written with `/`
+fn shown(world: &World, path: &Path) -> String {
+    let Ok(path) = path.strip_prefix(&world.root) else {
+        return path.to_string_lossy().into_owned();
     };
 
     let parts: Vec<_> = path
@@ -124,6 +129,10 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) -> 
             complaint.message
         );
     }
+    for unlearnt in &world.unlearnt {
+        let path = shown(world, &unlearnt.path);
+        let _ = writeln!(out, "{path}:{}:1: {}", unlearnt.line, unlearnt.message);
+    }
 
     let places = analysis.findings.len();
     let _ = match places {
@@ -135,6 +144,11 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) -> 
         0 => Ok(()),
         1 => writeln!(out, "1 silencer needs fixing"),
         silencers => writeln!(out, "{silencers} silencers need fixing"),
+    };
+    let _ = match world.unlearnt.len() {
+        0 => Ok(()),
+        1 => writeln!(out, "1 line of knowledge was left out"),
+        lines => writeln!(out, "{lines} lines of knowledge were left out"),
     };
 
     if stats {
@@ -255,6 +269,12 @@ pub fn json(world: &World, analysis: &Analysis, unplaced: bool) -> String {
             message: &complaint.message,
         }
     });
+    let unlearnt = world.unlearnt.iter().map(|unlearnt| Complained {
+        path: shown(world, &unlearnt.path),
+        line: unlearnt.line as u32,
+        column: 1,
+        message: &unlearnt.message,
+    });
 
     let unplaced = unplaced.then(|| {
         let calls = analysis.unplaced.iter().map(|call| {
@@ -273,7 +293,7 @@ pub fn json(world: &World, analysis: &Analysis, unplaced: bool) -> String {
 
     let report = Report {
         findings: findings.collect(),
-        complaints: complaints.collect(),
+        complaints: complaints.chain(unlearnt).collect(),
         stats: analysis.stats,
         unplaced,
     };

@@ -195,7 +195,7 @@ calls work done. it says the same on every run and every platform
 | exit | means |
 | --- | --- |
 | 0 | nothing gets out, and every ignore and docstring raises still stops something |
-| 1 | something gets out, or an ignore or a docstring raises needs fixing |
+| 1 | something gets out, an ignore or a docstring raises needs fixing, or a line of knowledge was left out |
 | 2 | it couldn't look: a path that isn't there, or configuration it can't read |
 
 in CI:
@@ -231,6 +231,7 @@ allow = ["app.Shutdown"]    # classes that may get out
 external = true             # read installed packages to see what they raise
 venv = ".venv"              # where they're installed, if it isn't found
 python = "3.11"             # the oldest python it runs on, if requires-python doesn't say
+knowledge = ["raises/*.pyras"]  # your own .pyras files, see docs/PYRAS.md
 
 [[tool.raiseattention.overrides]]
 paths = ["src/app/api/**"]
@@ -252,8 +253,13 @@ level = "strict"
 - **what the documentation gets wrong or doesn't say**: by hand, in
   [`curated.pyras`](crates/raiseattention/knowledge/curated.pyras)
 - **installed packages**: their source is read like yours, from your virtual environment.
-  what they raise deep inside counts as a maybe at most, since it's rarely about you
-- **anything else**: you say, under `[tool.raiseattention.raises]`
+  what they raise deep inside counts as a maybe at most, since it's rarely about you.
+  some are known better, by hand, in [`packages/`](crates/raiseattention/knowledge/packages)
+- **what a package says of itself**: a `raises.pyras` in its folder, or a
+  `<package>-raises/` folder beside it, as `py.typed` and `-stubs` packages are to a type
+  checker
+- **anything else**: you say, in your own `.pyras` files by `knowledge = [...]`, or under
+  `[tool.raiseattention.raises]`
 
 [docs/PYRAS.md](docs/PYRAS.md) is the format of the `.pyras` files
 

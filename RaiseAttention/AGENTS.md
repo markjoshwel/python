@@ -18,7 +18,8 @@ crates/raiseattention/src/
   main.rs       the command
 crates/raiseattention/knowledge/
   stdlib-3.15.pyras   mined by standardstubber, never edited by hand
-  curated.pyras       edited by hand, read after it
+  curated.pyras       the standard library by hand, read after it
+  packages/           other packages by hand, a file each, read with it
 crates/raiseattention/tests/
   cases/        a small project per directory, with the expected.txt it should give
   cases.rs      runs them
@@ -56,7 +57,8 @@ uv run pytest src/standardstubber
   believing it
 - then run it on a real project or two with `--stats`, and read what's new. a change
   that adds ten findings to get one right isn't done
-- a wrong or missing fact about a library goes in `curated.pyras`, not in the code.
+- a wrong or missing fact about a library goes in `curated.pyras`, or in
+  `packages/<package>.pyras` if it isn't the standard library, not in the code.
   [docs/PYRAS.md](docs/PYRAS.md) is the format
 
 regenerating the mined file needs the source of the same python that's running:

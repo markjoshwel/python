@@ -1,0 +1,19 @@
+# requests
+
+requests.{get,post,put,patch,delete,head,options,request}: requests.RequestException
+requests.Session.{get,post,put,patch,delete,head,options,request,send}: requests.RequestException
+requests.{get,post,put,patch,delete,head,options,request} -> requests.Response
+requests.Session.{get,post,put,patch,delete,head,options,request,send} -> requests.Response
+requests.{Session,session}: -
+requests.session -> requests.Session
+requests.Response.raise_for_status: requests.HTTPError
+requests.Response.json: requests.JSONDecodeError
+class requests.RequestException(OSError)
+class requests.HTTPError(requests.RequestException)
+class requests.ConnectionError(requests.RequestException)
+class requests.Timeout(requests.RequestException)
+class requests.ConnectTimeout(requests.ConnectionError, requests.Timeout)
+class requests.ReadTimeout(requests.Timeout)
+class requests.TooManyRedirects(requests.RequestException)
+class requests.InvalidJSONError(requests.RequestException)
+class requests.JSONDecodeError(requests.InvalidJSONError, json.JSONDecodeError)

@@ -1,0 +1,16 @@
+# httpx
+
+httpx.{get,post,put,patch,delete,head,options,request,stream}: httpx.HTTPError
+httpx.Client.{get,post,put,patch,delete,head,options,request,send,stream}: httpx.HTTPError
+httpx.AsyncClient.{get,post,put,patch,delete,head,options,request,send,stream}: httpx.HTTPError
+httpx.{get,post,put,patch,delete,head,options,request} -> httpx.Response
+httpx.Client.{get,post,put,patch,delete,head,options,request,send} -> httpx.Response
+httpx.AsyncClient.{get,post,put,patch,delete,head,options,request,send} -> httpx.Response
+httpx.{Client,AsyncClient}: -
+httpx.Response.raise_for_status: httpx.HTTPStatusError
+httpx.Response.json: json.JSONDecodeError
+class httpx.HTTPStatusError(httpx.HTTPError)
+class httpx.RequestError(httpx.HTTPError)
+class httpx.TransportError(httpx.RequestError)
+class httpx.TimeoutException(httpx.TransportError)
+class httpx.ConnectError(httpx.TransportError)

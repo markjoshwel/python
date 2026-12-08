@@ -1,0 +1,39 @@
+# pyjwt (read from 2.15.1): a token from outside that doesn't check out, and a client
+# that fetches a key set over the network. named by the module each is defined in, which
+# is where `from jwt import ...` leads
+
+# whatever's wrong with a token is an InvalidTokenError: its encoding, its signature or
+# its claims
+jwt.{decode,decode_complete,get_unverified_header}: jwt.InvalidTokenError
+jwt.api_jwt.PyJWT.{decode,decode_complete}: jwt.InvalidTokenError
+jwt.api_jws.PyJWS.{decode,decode_complete,get_unverified_header}: jwt.InvalidTokenError
+
+# a key set's uri that isn't http or https, or doesn't parse
+jwt.jwks_client.PyJWKClient: jwt.PyJWKClientError?, ValueError?
+# fetch_data wraps urllib's errors, but not json.load's, nor a socket failing mid-body. a
+# key set with no usable keys is a PyJWKSetError, or MissingCryptographyError without
+# cryptography installed
+jwt.jwks_client.PyJWKClient.fetch_data: jwt.PyJWKClientConnectionError, jwt.PyJWKClientError, jwt.PyJWKSetError, jwt.MissingCryptographyError, json.JSONDecodeError, OSError
+jwt.jwks_client.PyJWKClient.{get_jwk_set,get_signing_keys,get_signing_key}: jwt.PyJWKClientConnectionError, jwt.PyJWKClientError, jwt.PyJWKSetError, jwt.MissingCryptographyError, json.JSONDecodeError, OSError
+# and it reads the token's header first
+jwt.jwks_client.PyJWKClient.get_signing_key_from_jwt: jwt.InvalidTokenError, jwt.PyJWKClientConnectionError, jwt.PyJWKClientError, jwt.PyJWKSetError, jwt.MissingCryptographyError, json.JSONDecodeError, OSError
+
+class jwt.PyJWTError(Exception)
+class jwt.InvalidTokenError(jwt.PyJWTError)
+class jwt.DecodeError(jwt.InvalidTokenError)
+class jwt.InvalidSignatureError(jwt.DecodeError)
+class jwt.ExpiredSignatureError(jwt.InvalidTokenError)
+class jwt.InvalidAudienceError(jwt.InvalidTokenError)
+class jwt.InvalidIssuerError(jwt.InvalidTokenError)
+class jwt.InvalidIssuedAtError(jwt.InvalidTokenError)
+class jwt.ImmatureSignatureError(jwt.InvalidTokenError)
+class jwt.InvalidAlgorithmError(jwt.InvalidTokenError)
+class jwt.MissingRequiredClaimError(jwt.InvalidTokenError)
+class jwt.InvalidSubjectError(jwt.InvalidTokenError)
+class jwt.InvalidJTIError(jwt.InvalidTokenError)
+class jwt.InvalidKeyError(jwt.PyJWTError)
+class jwt.PyJWKError(jwt.PyJWTError)
+class jwt.MissingCryptographyError(jwt.PyJWKError)
+class jwt.PyJWKSetError(jwt.PyJWTError)
+class jwt.PyJWKClientError(jwt.PyJWTError)
+class jwt.PyJWKClientConnectionError(jwt.PyJWKClientError)

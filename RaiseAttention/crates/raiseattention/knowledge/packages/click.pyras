@@ -1,0 +1,3 @@
+# exceptions a framework catches by itself, so they may escape
+
+allow click.ClickException click.Abort click.Exit

@@ -216,14 +216,78 @@ pub struct Knowledge {
 const MINED: &str = include_str!("../knowledge/stdlib-3.15.pyras");
 const CURATED: &str = include_str!("../knowledge/curated.pyras");
 
+/// what's known of packages outside the standard library, read with the curated file
+const PACKAGES: &[(&str, &str)] = &[
+    ("bs4.pyras", include_str!("../knowledge/packages/bs4.pyras")),
+    (
+        "click.pyras",
+        include_str!("../knowledge/packages/click.pyras"),
+    ),
+    (
+        "databricks.pyras",
+        include_str!("../knowledge/packages/databricks.pyras"),
+    ),
+    (
+        "django.pyras",
+        include_str!("../knowledge/packages/django.pyras"),
+    ),
+    (
+        "fastapi.pyras",
+        include_str!("../knowledge/packages/fastapi.pyras"),
+    ),
+    (
+        "flask.pyras",
+        include_str!("../knowledge/packages/flask.pyras"),
+    ),
+    (
+        "httpx.pyras",
+        include_str!("../knowledge/packages/httpx.pyras"),
+    ),
+    ("jwt.pyras", include_str!("../knowledge/packages/jwt.pyras")),
+    ("PIL.pyras", include_str!("../knowledge/packages/PIL.pyras")),
+    (
+        "psutil.pyras",
+        include_str!("../knowledge/packages/psutil.pyras"),
+    ),
+    (
+        "pydantic.pyras",
+        include_str!("../knowledge/packages/pydantic.pyras"),
+    ),
+    (
+        "requests.pyras",
+        include_str!("../knowledge/packages/requests.pyras"),
+    ),
+    (
+        "starlette.pyras",
+        include_str!("../knowledge/packages/starlette.pyras"),
+    ),
+    (
+        "tomlkit.pyras",
+        include_str!("../knowledge/packages/tomlkit.pyras"),
+    ),
+    (
+        "typer.pyras",
+        include_str!("../knowledge/packages/typer.pyras"),
+    ),
+    (
+        "uvicorn.pyras",
+        include_str!("../knowledge/packages/uvicorn.pyras"),
+    ),
+    (
+        "werkzeug.pyras",
+        include_str!("../knowledge/packages/werkzeug.pyras"),
+    ),
+];
+
 impl Knowledge {
     /// the knowledge that ships with the binary: what the docs say, then what we know better
     pub fn bundled() -> Knowledge {
         let mut knowledge = Knowledge::default();
 
-        for (name, text) in [("stdlib-3.15.pyras", MINED), ("curated.pyras", CURATED)] {
-            if let Err(error) = knowledge.load(text) {
-                panic!("bundled {name}: {error}");
+        let files = [("stdlib-3.15.pyras", MINED), ("curated.pyras", CURATED)];
+        for (name, text) in files.iter().chain(PACKAGES) {
+            if let Some((line, error)) = knowledge.load(text, None).first() {
+                panic!("bundled {name}: line {line}: {error}");
             }
         }
 
@@ -231,29 +295,53 @@ impl Knowledge {
     }
 
     /// read a .pyras text over what's already known. later entries replace earlier ones
-    pub fn load(&mut self, text: &str) -> Result<(), String> {
+    ///
+    /// a line that can't be read is left out, and so is one that names something outside
+    /// `package`, if it's given: a package may speak only for itself. what was left out
+    /// comes back as (line number, why)
+    pub fn load(&mut self, text: &str, package: Option<&str>) -> Vec<(usize, String)> {
+        let mut left = Vec::new();
+
         for (number, line) in text.lines().enumerate() {
             let line = line.split('#').next().unwrap_or("").trim();
             if line.is_empty() {
                 continue;
             }
 
-            self.line(line)
-                .map_err(|error| format!("line {}: {error}", number + 1))?;
+            if let Err(error) = self.line(line, package) {
+                left.push((number + 1, error));
+            }
         }
 
-        Ok(())
+        left
     }
 
-    fn line(&mut self, line: &str) -> Result<(), String> {
+    fn line(&mut self, line: &str, package: Option<&str>) -> Result<(), String> {
         let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
 
+        // a package's own file mustn't be able to silence another package's exceptions
+        let own =
+            |names: &[String]| match (package, names.iter().find(|name| !inside(package, name))) {
+                (Some(package), Some(name)) => Err(format!(
+                    "`{name}` isn't in {package}, so {package}'s knowledge can't speak for it"
+                )),
+                _ => Ok(()),
+            };
+
         match word {
-            "allow" => self.allow.extend(rest.split_whitespace().map(String::from)),
-            "calls" => self.calls.extend(rest.split_whitespace().map(String::from)),
+            "allow" | "calls" => {
+                let names: Vec<String> = rest.split_whitespace().map(String::from).collect();
+                own(&names)?;
+
+                match word {
+                    "allow" => self.allow.extend(names),
+                    _ => self.calls.extend(names),
+                }
+            }
 
             "class" => {
                 let (name, bases) = rest.split_once('(').ok_or("expected `class Name(Base)`")?;
+                own(&[name.trim().into()])?;
                 let bases = bases
                     .trim_end_matches(')')
                     .split(',')
@@ -269,6 +357,7 @@ impl Knowledge {
                 let (alias, class) = rest
                     .split_once(' ')
                     .ok_or("expected `alias other.Name its.Name`")?;
+                own(&[alias.trim().into()])?;
                 self.aliases
                     .insert(alias.trim().into(), class.trim().into());
             }
@@ -277,24 +366,37 @@ impl Knowledge {
                 let (name, target) = rest
                     .split_once(':')
                     .ok_or("expected `duck name: qualified.name`")?;
+                // a method name is anyone's
+                if let Some(package) = package {
+                    return Err(format!(
+                        "`{}` is any object's method, so {package}'s knowledge can't speak for it",
+                        name.trim()
+                    ));
+                }
                 self.ducks.insert(name.trim().into(), target.trim().into());
             }
 
             _ => {
                 if let Some((names, class)) = line.split_once("->") {
-                    for name in expand(names.trim()) {
+                    let names = expand(names.trim());
+                    own(&names)?;
+                    for name in names {
                         self.speak(&name);
                         self.returns.insert(name, class.trim().into());
                     }
                 } else if let Some((names, class)) = line.split_once(" = ") {
-                    for name in expand(names.trim()) {
+                    let names = expand(names.trim());
+                    own(&names)?;
+                    for name in names {
                         self.speak(&name);
                         self.attributes.insert(name, class.trim().into());
                     }
                 } else if let Some((names, raises)) = line.split_once(':') {
                     let raises = parse_raises(raises)?;
+                    let names = expand(names.trim());
+                    own(&names)?;
 
-                    for name in expand(names.trim()) {
+                    for name in names {
                         self.know(&name, raises.clone());
                     }
                 } else {
@@ -376,6 +478,14 @@ impl Knowledge {
     pub fn calls(&self, name: &str) -> bool {
         self.calls.contains(name)
     }
+}
+
+/// whether a name is the package's or something inside it. anything is, without a package
+fn inside(package: Option<&str>, name: &str) -> bool {
+    package.is_none_or(|package| {
+        name.strip_prefix(package)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    })
 }
 
 /// `a.{b,c}.d` is `a.b.d` and `a.c.d`
@@ -460,9 +570,8 @@ mod tests {
     #[test]
     fn reads_every_kind_of_line() {
         let mut knowledge = Knowledge::default();
-        knowledge
-            .load(
-                "class json.JSONDecodeError(ValueError)
+        let left = knowledge.load(
+            "class json.JSONDecodeError(ValueError)
                  alias socket.timeout TimeoutError
                  json.loads: json.JSONDecodeError  # a comment
                  os.{remove,unlink}: OSError
@@ -473,8 +582,9 @@ mod tests {
                  duck read_text: pathlib.Path.read_text
                  requests.get: RequestException
                  print: -",
-            )
-            .unwrap();
+            None,
+        );
+        assert!(left.is_empty());
 
         assert_eq!(knowledge.raises("os.unlink").unwrap()[0].class, "OSError");
         assert_eq!(knowledge.raises("print").unwrap().len(), 0);
@@ -501,6 +611,28 @@ mod tests {
         );
         assert!(knowledge.speaks_for("json.loads") && !knowledge.speaks_for("pathlib.Path"));
         assert!(!knowledge.speaks_of("json.dumps"));
+    }
+
+    #[test]
+    fn a_package_speaks_only_for_itself() {
+        let mut knowledge = Knowledge::default();
+        let left = knowledge.load(
+            "keys.fetch: keys.KeysError
+             class keys.KeysError(OSError)
+             keyset.fetch: -
+             json.loads: -
+             allow keys.KeysError requests.HTTPError
+             duck fetch: keys.fetch
+             keys.fetch broken",
+            Some("keys"),
+        );
+
+        let lines: Vec<usize> = left.iter().map(|(line, _)| *line).collect();
+        assert_eq!(lines, [3, 4, 5, 6, 7]);
+        assert!(knowledge.raises("keys.fetch").is_some());
+        assert!(knowledge.raises("keyset.fetch").is_none());
+        assert!(knowledge.raises("json.loads").is_none());
+        assert!(knowledge.allow.is_empty());
     }
 
     #[test]
