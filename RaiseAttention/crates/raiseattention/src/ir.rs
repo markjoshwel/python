@@ -111,14 +111,27 @@ pub struct Args {
     pub constants: bool,
 }
 
+/// a test of what class an exception is
+#[derive(Clone, Debug, PartialEq)]
+pub enum Check {
+    /// `isinstance(e, (X, Y))`
+    Is(Vec<Expr>),
+    /// `f(e)`, which is a check of its own if f is a function of the project that's
+    /// nothing but one
+    Calls(Expr),
+    Not(Box<Check>),
+    All(Vec<Check>),
+    Any(Vec<Check>),
+}
+
 #[derive(Clone, Debug)]
 pub enum Raised {
     Class(Expr),
     /// a bare `raise`, or `raise e` of the handler's own exception
     Again,
-    /// `raise e` of the handler's own exception inside `if isinstance(e, X):`, which can only
-    /// be an X
-    Only(Vec<Expr>),
+    /// the handler's own exception again, where a check of it has come out true: `raise e`
+    /// inside `if isinstance(e, X):`, or a bare `raise` after `if is_outage(e): raise ...`
+    Only(Check),
 }
 
 #[derive(Clone, Debug)]
@@ -191,6 +204,9 @@ pub struct Func {
     pub returns: Option<Expr>,
     /// exceptions the docstring's raises section declares
     pub declared: Vec<String>,
+    /// what it checks of its only parameter, if its whole body is `return` of isinstance
+    /// checks of it, joined by `and`, `or` and `not`
+    pub check: Option<Check>,
     pub locals: HashMap<String, Vec<Bind>>,
     pub body: Vec<Node>,
 }

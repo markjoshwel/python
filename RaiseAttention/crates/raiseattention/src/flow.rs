@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::ir::Module;
 use crate::know::Kind;
-use crate::link::{ELSEWHERE, FnRef, Linked, Linker, Origin, collect_targets};
+use crate::link::{ELSEWHERE, FnRef, Linked, Linker, Origin, Test, collect_targets};
 use crate::world::{Roots, World};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -562,10 +562,18 @@ impl<'l, 'w> Flow<'l, 'w> {
                         // as an X's base may be an X too, and then it's that X that gets out
                         let class = match only {
                             None => Some(class),
-                            Some(only) if only.iter().any(|x| self.linker.is_a(class, x)) => {
+                            Some(Test::Is(only))
+                                if only.iter().any(|x| self.linker.is_a(class, x)) =>
+                            {
                                 Some(class)
                             }
-                            Some(only) => only.iter().find(|x| self.linker.is_a(x, class)),
+                            Some(Test::Is(only)) => {
+                                only.iter().find(|x| self.linker.is_a(x, class))
+                            }
+                            // anything else lets out what may pass it
+                            Some(test) => {
+                                (self.passes(test, class) != Some(false)).then_some(class)
+                            }
                         };
 
                         if let Some(class) = class {
@@ -613,6 +621,40 @@ impl<'l, 'w> Flow<'l, 'w> {
                     }
                 }
             }
+        }
+    }
+
+    /// whether an exception caught as this class passes a test: surely, surely not, or None
+    /// if it might. caught as an OSError, it might be a ConnectionError
+    fn passes(&self, test: &Test, class: &str) -> Option<bool> {
+        match test {
+            Test::Is(classes) if classes.iter().any(|x| self.linker.is_a(class, x)) => Some(true),
+            Test::Is(classes) if classes.iter().any(|x| self.linker.is_a(x, class)) => None,
+            Test::Is(_) => Some(false),
+            Test::Not(test) => self.passes(test, class).map(|passes| !passes),
+            Test::All(tests) => {
+                let each: Vec<Option<bool>> =
+                    tests.iter().map(|test| self.passes(test, class)).collect();
+                if each.contains(&Some(false)) {
+                    Some(false)
+                } else if each.iter().all(|passes| *passes == Some(true)) {
+                    Some(true)
+                } else {
+                    None
+                }
+            }
+            Test::Any(tests) => {
+                let each: Vec<Option<bool>> =
+                    tests.iter().map(|test| self.passes(test, class)).collect();
+                if each.contains(&Some(true)) {
+                    Some(true)
+                } else if each.iter().all(|passes| *passes == Some(false)) {
+                    Some(false)
+                } else {
+                    None
+                }
+            }
+            Test::Unknown => None,
         }
     }
 

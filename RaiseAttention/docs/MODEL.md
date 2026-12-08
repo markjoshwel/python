@@ -108,7 +108,11 @@ much to tell. the roots are who's responsible:
 
 on the way up, an exception stops at
 
-- an `except` that names it or a base of it, unless the handler raises it again
+- an `except` that names it or a base of it, unless the handler raises it again. a
+  raise again after a check of what was caught lets out only what may pass the check:
+  `raise e` inside `if isinstance(e, X):`, or a bare `raise` after
+  `if is_outage(e): raise Unavailable() from e`, where `is_outage` is a function of the
+  project's that's nothing but a `return` of isinstance checks of its one parameter
 - `with suppress(...)`
 - a `raises` section in the root's docstring, which makes it part of the contract
 - `# ra: ignore[X]` where it starts, or on the root's `def` line

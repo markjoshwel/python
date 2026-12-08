@@ -11,7 +11,8 @@ use ruff_text_size::{Ranged, TextRange};
 
 use crate::docstring;
 use crate::ir::{
-    Args, Bind, Class, Expr, FnKind, Func, Handler, Ignore, Import, Module, Node, Raised, Truth,
+    Args, Bind, Check, Class, Expr, FnKind, Func, Handler, Ignore, Import, Module, Node, Raised,
+    Truth,
 };
 use crate::know::Level;
 
@@ -150,6 +151,7 @@ fn func(
         kind: FnKind::Plain,
         returns: None,
         declared: Vec::new(),
+        check: None,
         locals: HashMap::new(),
         body: Vec::new(),
     }
@@ -167,8 +169,9 @@ struct Walker<'a> {
     current: u32,
     /// the class whose body is being walked, if we're directly in one
     class: Option<u32>,
-    /// the names enclosing handlers bound their exceptions to
-    caught: Vec<String>,
+    /// the names enclosing handlers bound their exceptions to, innermost last, with None
+    /// for a handler that bound none
+    caught: Vec<Option<String>>,
     statement: TextRange,
     /// what the checks around the code being walked make sure of
     facts: Vec<Fact>,
@@ -675,10 +678,28 @@ impl Walker<'_> {
         function.kind = kind;
         function.returns = def.returns.as_deref().map(annotation);
 
-        if let Some(Stmt::Expr(first)) = def.body.first()
+        let mut body = &def.body[..];
+        if let Some(Stmt::Expr(first)) = body.first()
             && let ast::Expr::StringLiteral(string) = first.value.as_ref()
         {
             function.declared = docstring::declared(string.value.to_str());
+            body = &body[1..];
+        }
+
+        // `def is_outage(error): return not isinstance(error, X) or ...`, and nothing more
+        if let ([Stmt::Return(returned)], [parameter], None, None, [], [], false) = (
+            body,
+            &parameters.args[..],
+            &parameters.vararg,
+            &parameters.kwarg,
+            &parameters.posonlyargs[..],
+            &parameters.kwonlyargs[..],
+            def.is_async || !def.decorator_list.is_empty(),
+        ) && let Some((value, check)) = returned.value.as_deref().and_then(check_of)
+            && value == parameter.parameter.name.id.as_str()
+            && isinstance_only(&check)
+        {
+            function.check = Some(check);
         }
 
         for (position, parameter) in every.enumerate() {
@@ -815,8 +836,9 @@ impl Walker<'_> {
 
             if let Some(name) = &handler.name {
                 self.bind(&name.id, Bind::Opaque);
-                self.caught.push(name.id.to_string());
             }
+            self.caught
+                .push(handler.name.as_ref().map(|name| name.id.to_string()));
 
             let mut handled = Vec::new();
             self.statements(&handler.body, &mut handled);
@@ -825,9 +847,7 @@ impl Walker<'_> {
                 body: handled,
             });
 
-            if handler.name.is_some() {
-                self.caught.pop();
-            }
+            self.caught.pop();
         }
 
         let (mut orelse, mut finally) = (Vec::new(), Vec::new());
@@ -854,19 +874,37 @@ impl Walker<'_> {
     fn raise(&mut self, stmt: &ast::StmtRaise, out: &mut Vec<Node>) {
         let statement = stmt.range();
 
-        let what = match stmt.exc.as_deref() {
-            None => Raised::Again,
-            Some(ast::Expr::Name(name))
-                if self.caught.iter().any(|caught| caught == name.id.as_str()) =>
-            {
-                let only = self.facts.iter().rev().find_map(|fact| match fact {
-                    Fact::Is(value, classes) if value == name.id.as_str() => Some(classes),
+        // what the checks around it say of the handler's exception, raised again
+        let again = |name: &str| {
+            let mut checks: Vec<Check> = self
+                .facts
+                .iter()
+                .filter_map(|fact| match fact {
+                    Fact::Is(value, check) if value == name => Some(check.clone()),
                     _ => None,
-                });
-                match only {
-                    Some(classes) => Raised::Only(classes.clone()),
-                    None => Raised::Again,
-                }
+                })
+                .collect();
+
+            match checks.len() {
+                0 => Raised::Again,
+                1 => Raised::Only(checks.remove(0)),
+                _ => Raised::Only(Check::All(checks)),
+            }
+        };
+
+        let what = match stmt.exc.as_deref() {
+            None => match self.caught.last() {
+                Some(Some(name)) => again(name),
+                _ => Raised::Again,
+            },
+            Some(ast::Expr::Name(name))
+                if self
+                    .caught
+                    .iter()
+                    .flatten()
+                    .any(|caught| caught == name.id.as_str()) =>
+            {
+                again(&name.id)
             }
             Some(raised) => {
                 self.expression(raised, out);
@@ -1169,8 +1207,8 @@ enum Fact {
     Contains(String, String),
     /// `xs` or `len(xs)` was true, so `min(xs)` and `max(xs)` aren't of nothing
     Filled(String),
-    /// `isinstance(e, X)`, so `raise e` raises an X
-    Is(String, Vec<Expr>),
+    /// `isinstance(e, X)` or `is_outage(e)` came out as said, so `raise e` raises what passes
+    Is(String, Check),
     /// everything going over the first gives is what the fact says of `*`
     Each(String, Box<Fact>),
     /// the name of a directory's entry, never a path of its own, so joining it onto a path
@@ -1253,6 +1291,14 @@ fn text(expression: &ast::Expr) -> Option<String> {
 
 /// what a test makes sure of when it comes out as `truth`
 fn facts_of(test: &ast::Expr, truth: bool, facts: &mut Vec<Fact>) {
+    if let Some((value, check)) = check_of(test) {
+        let check = match truth {
+            true => check,
+            false => Check::Not(Box::new(check)),
+        };
+        facts.push(Fact::Is(value, check));
+    }
+
     match test {
         // `a and b` being true, or `a or b` being false, says the same of every operand
         ast::Expr::BoolOp(bool_op) if (bool_op.op == ast::BoolOp::And) == truth => {
@@ -1276,16 +1322,6 @@ fn facts_of(test: &ast::Expr, truth: bool, facts: &mut Vec<Fact>) {
                 }
                 (ast::Expr::Name(name), [value]) if name.id.as_str() == "len" => {
                     facts.extend(text(value).map(Fact::Filled));
-                }
-                (ast::Expr::Name(name), [value, classes])
-                    if name.id.as_str() == "isinstance"
-                        && let ast::Expr::Name(value) = value =>
-                {
-                    let classes = match classes {
-                        ast::Expr::Tuple(tuple) => tuple.elts.iter().map(lower).collect(),
-                        class => vec![lower(class)],
-                    };
-                    facts.push(Fact::Is(value.id.to_string(), classes));
                 }
                 _ => {}
             }
@@ -1338,6 +1374,65 @@ fn facts_of(test: &ast::Expr, truth: bool, facts: &mut Vec<Fact>) {
         }
 
         _ => {}
+    }
+}
+
+/// a test that's all checks of one name, and that name: `isinstance(e, X)`, `f(e)`, and
+/// those joined by `and`, `or` and `not`
+fn check_of(test: &ast::Expr) -> Option<(String, Check)> {
+    match test {
+        ast::Expr::BoolOp(bool_op) => {
+            let mut name = None;
+            let mut checks = Vec::new();
+            for value in &bool_op.values {
+                let (value, check) = check_of(value)?;
+                if name.get_or_insert_with(|| value.clone()) != &value {
+                    return None;
+                }
+                checks.push(check);
+            }
+
+            let check = match bool_op.op {
+                ast::BoolOp::And => Check::All(checks),
+                ast::BoolOp::Or => Check::Any(checks),
+            };
+            Some((name?, check))
+        }
+
+        ast::Expr::UnaryOp(unary) if unary.op == ast::UnaryOp::Not => {
+            let (value, check) = check_of(&unary.operand)?;
+            Some((value, Check::Not(Box::new(check))))
+        }
+
+        ast::Expr::Call(call) if call.arguments.keywords.is_empty() => {
+            match (call.func.as_ref(), &call.arguments.args[..]) {
+                (ast::Expr::Name(function), [ast::Expr::Name(value), classes])
+                    if function.id.as_str() == "isinstance" =>
+                {
+                    let classes = match classes {
+                        ast::Expr::Tuple(tuple) => tuple.elts.iter().map(lower).collect(),
+                        class => vec![lower(class)],
+                    };
+                    Some((value.id.to_string(), Check::Is(classes)))
+                }
+                (function, [ast::Expr::Name(value)]) => {
+                    Some((value.id.to_string(), Check::Calls(lower(function))))
+                }
+                _ => None,
+            }
+        }
+
+        _ => None,
+    }
+}
+
+/// whether a check is isinstance checks alone, with no calls of other functions
+fn isinstance_only(check: &Check) -> bool {
+    match check {
+        Check::Is(_) => true,
+        Check::Calls(_) => false,
+        Check::Not(check) => isinstance_only(check),
+        Check::All(checks) | Check::Any(checks) => checks.iter().all(isinstance_only),
     }
 }
 

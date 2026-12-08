@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use ruff_text_size::TextRange;
 
-use crate::ir::{Bind, Expr, FnKind, Handler, Import, Module, Node, Raised};
+use crate::ir::{Bind, Check, Expr, FnKind, Handler, Import, Module, Node, Raised};
 use crate::know::{Kind, kind_of, kind_of_own, kind_of_read};
 use crate::world::{OLDEST_PYTHON, World};
 
@@ -80,8 +80,8 @@ pub enum Linked {
         raises: Vec<(String, Kind)>,
         origin: u32,
     },
-    /// a re-raise of what the handler caught: all of it, or only what's one of these
-    Again(Option<Vec<String>>),
+    /// a re-raise of what the handler caught: all of it, or only what passes a test
+    Again(Option<Test>),
     Try {
         body: Vec<Linked>,
         handlers: Vec<Catch>,
@@ -92,6 +92,18 @@ pub enum Linked {
         classes: Option<Vec<String>>,
         body: Vec<Linked>,
     },
+}
+
+/// a check of what class an exception is, with its classes named
+#[derive(Clone, Debug)]
+pub enum Test {
+    /// it's one of these
+    Is(Vec<String>),
+    Not(Box<Test>),
+    All(Vec<Test>),
+    Any(Vec<Test>),
+    /// something that can't be told: a call of anything but a check
+    Unknown,
 }
 
 #[derive(Clone, Debug)]
@@ -912,6 +924,34 @@ impl<'w> Linker<'w> {
         }
     }
 
+    /// a check with its classes named. a call is of a check only if it calls a function
+    /// of the project's that's nothing but one, and it isn't followed any further
+    fn test(&mut self, scope: FnRef, check: &Check, calls: bool) -> Test {
+        let each = |linker: &mut Linker, checks: &[Check]| {
+            checks
+                .iter()
+                .map(|check| linker.test(scope, check, calls))
+                .collect()
+        };
+
+        match check {
+            Check::Is(classes) => self.catches(scope, classes).map_or(Test::Unknown, Test::Is),
+            Check::Not(check) => Test::Not(Box::new(self.test(scope, check, calls))),
+            Check::All(checks) => Test::All(each(self, checks)),
+            Check::Any(checks) => Test::Any(each(self, checks)),
+            Check::Calls(callee) => match self.eval(scope, callee) {
+                Val::Func(function) if calls && self.own(function) => {
+                    let module = self.module(function.module);
+                    match &module.funcs[function.index as usize].check {
+                        Some(check) => self.test(function, check, false),
+                        None => Test::Unknown,
+                    }
+                }
+                _ => Test::Unknown,
+            },
+        }
+    }
+
     // nodes
 
     fn origin(
@@ -1035,11 +1075,11 @@ impl<'w> Linker<'w> {
                 } => linked.push(Linked::Again(None)),
 
                 Node::Raise {
-                    what: Raised::Only(classes),
+                    what: Raised::Only(check),
                     ..
                 } => {
-                    let only = self.catches(scope, classes);
-                    linked.push(Linked::Again(only));
+                    let test = self.test(scope, check, true);
+                    linked.push(Linked::Again(Some(test)));
                 }
 
                 Node::Raise {

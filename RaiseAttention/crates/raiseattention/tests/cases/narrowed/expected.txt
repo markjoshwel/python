@@ -5,6 +5,19 @@ narrowed.py:18:9: uncaught narrowed.Missing, raised here
 narrowed.py:20:9: uncaught narrowed.Broken, raised here
     gets out through load() ← all_but_missing()
     gets out through load() ← rebound()
-2 places let exceptions out uncaught
+narrowed.py:82:9: uncaught TimeoutError, raised here
+    gets out through fetch() ← busy_kept()
+    gets out through fetch() ← logged_raised()
+narrowed.py:84:9: uncaught narrowed.Busy, raised here
+    gets out through fetch() ← logged_raised()
+narrowed.py:86:9: uncaught narrowed.Denied, raised here
+    gets out through fetch() ← busy_kept()
+    gets out through fetch() ← logged_raised()
+    gets out through fetch() ← outage_raised()
+narrowed.py:101:13: uncaught narrowed.Unavailable, raised here
+    gets out through outage_raised()
+narrowed.py:116:13: uncaught narrowed.Unavailable, raised here
+    gets out through logged_raised()
+7 places let exceptions out uncaught
 calls it couldn't place:
     narrowed.py:28:13: loaded.append()
