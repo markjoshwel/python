@@ -6,5 +6,7 @@ declared.py:51:5: uncaught OSError from path.write_text()
     gets out through unlisted()
 declared.py:55:5: uncaught OSError from path.write_text()
     gets out through careless()
+declared.py:51:26: ignore[ValueError] stops nothing: no such exception gets out from here
 declared.py:55:26: an ignore needs its classes: `# ra: ignore[OSError]`
 4 places let exceptions out uncaught
+2 silencers need fixing

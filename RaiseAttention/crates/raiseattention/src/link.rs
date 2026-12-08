@@ -208,6 +208,10 @@ pub struct Linker<'w> {
     pub called: BTreeSet<FnRef>,
     /// (calls we could place, calls there are) in the project's own code
     pub resolved: (usize, usize),
+    /// calls in the project's own code we couldn't place: the function, where, its statement
+    pub unplaced: Vec<(FnRef, TextRange, TextRange)>,
+    /// calls in the project's own code that nothing is known to come out of, placed or not
+    pub silent: Vec<(FnRef, TextRange, TextRange)>,
 }
 
 impl<'w> Linker<'w> {
@@ -228,6 +232,8 @@ impl<'w> Linker<'w> {
             linked: BTreeMap::new(),
             called: BTreeSet::new(),
             resolved: (0, 0),
+            unplaced: Vec::new(),
+            silent: Vec::new(),
         };
 
         let mut queue = VecDeque::new();
@@ -865,11 +871,13 @@ impl<'w> Linker<'w> {
                     let (mut targets, raises) = self.call(scope, callee, args, *implicit);
 
                     if self.own(scope) && !implicit {
+                        let placed = !matches!(self.eval(scope, callee), Val::Unknown)
+                            || !targets.is_empty();
                         self.resolved.1 += 1;
-                        self.resolved.0 += usize::from(
-                            !matches!(self.eval(scope, callee), Val::Unknown)
-                                || !targets.is_empty(),
-                        );
+                        self.resolved.0 += usize::from(placed);
+                        if !placed {
+                            self.unplaced.push((scope, *at, *statement));
+                        }
                     }
 
                     // a function handed to a call runs inside it only if the callee calls what it's
@@ -887,6 +895,10 @@ impl<'w> Linker<'w> {
                                 targets.push(function);
                             }
                         }
+                    }
+
+                    if self.own(scope) && targets.is_empty() && raises.is_empty() {
+                        self.silent.push((scope, *at, *statement));
                     }
 
                     if !targets.is_empty() || !raises.is_empty() {
@@ -1187,7 +1199,7 @@ fn instance(class: Val) -> Val {
     }
 }
 
-fn collect_targets(nodes: &[Linked], targets: &mut Vec<FnRef>) {
+pub(crate) fn collect_targets(nodes: &[Linked], targets: &mut Vec<FnRef>) {
     for node in nodes {
         match node {
             Linked::Call {

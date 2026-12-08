@@ -1,0 +1,15 @@
+silencers.py:8:16: uncaught UnicodeDecodeError from path.read_text()
+    gets out through caught()
+silencers.py:18:5: uncaught OSError from path.unlink()
+    gets out through raises() ← at_the_call()
+silencers.py:30:5: uncaught OSError from path.touch()
+    gets out through misspelt()
+silencers.py:8:34: ignore[OSError] stops nothing: no such exception gets out from here
+silencers.py:14:19: ignore[ValueError] stops nothing: no such exception gets out from here
+silencers.py:22:19: ignore[OSError] stops nothing: no such exception gets out from here
+silencers.py:30:19: ignore[OSErorr] stops nothing: no such exception gets out from here
+silencers.py:34:30: ignore[KeyError] stops nothing: no such exception gets out from here
+silencers.py:37:5: ValueError is in documented()'s raises, but can't get out of it
+silencers.py:79:23: ignore[OSError] stops nothing: no such exception gets out from here
+3 places let exceptions out uncaught
+7 silencers need fixing

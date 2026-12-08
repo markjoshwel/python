@@ -125,6 +125,11 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool) -> String {
         1 => writeln!(out, "1 place lets exceptions out uncaught"),
         places => writeln!(out, "{places} places let exceptions out uncaught"),
     };
+    let _ = match analysis.complaints.len() {
+        0 => Ok(()),
+        1 => writeln!(out, "1 silencer needs fixing"),
+        silencers => writeln!(out, "{silencers} silencers need fixing"),
+    };
 
     if stats {
         let Stats {

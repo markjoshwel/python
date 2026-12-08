@@ -4,13 +4,16 @@
 //! handlers have had their say. a finding is an exception that leaves a root:
 //! a function nothing in the project calls, so nothing in the project can catch for
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
+
+use ruff_text_size::TextRange;
 
 use serde::Serialize;
 
 use crate::ir::Module;
 use crate::know::Kind;
-use crate::link::{ELSEWHERE, FnRef, Linked, Linker, Origin};
+use crate::link::{ELSEWHERE, FnRef, Linked, Linker, Origin, collect_targets};
 use crate::world::{Roots, World};
 
 #[derive(Clone, Debug)]
@@ -45,7 +48,7 @@ pub struct Finding {
 #[derive(Clone, Debug)]
 pub struct Complaint {
     pub module: u32,
-    pub at: ruff_text_size::TextRange,
+    pub at: TextRange,
     pub message: String,
 }
 
@@ -87,6 +90,12 @@ pub fn analyse(world: &mut World) -> Analysis {
     let mut analysis = Analysis::default();
     let mut found: BTreeMap<u32, Gathered> = BTreeMap::new();
 
+    // the silencers that name something that gets out, at any level: ignore comments by
+    // module, line and class, and docstring raises by root and class. the rest are dead
+    let mut ignores_used: BTreeSet<(u32, u32, &str)> = BTreeSet::new();
+    let mut declared_used: BTreeSet<(FnRef, &str)> = BTreeSet::new();
+    let mut roots: BTreeSet<FnRef> = BTreeSet::new();
+
     for (function, escapes) in &flow.escapes {
         if !flow.own(*function) {
             continue;
@@ -119,19 +128,41 @@ pub fn analyse(world: &mut World) -> Analysis {
         if !root {
             continue;
         }
+        roots.insert(*function);
 
         // a root may say what it lets out: in its docstring, or in a comment on its def line
+        let def_line = module.line(definition.def.start().to_u32());
         let mut declared = definition.declared.clone();
-        if let Some(ignore) = module
-            .ignores
-            .get(&module.line(definition.def.start().to_u32()))
-        {
+        if let Some(ignore) = module.ignores.get(&def_line) {
             declared.extend(ignore.classes.iter().cloned());
         }
 
         for ((class, origin), escape) in escapes {
             let place = &linker.origins[*origin as usize];
             let source = &world.modules[place.function.module as usize];
+
+            for name in &definition.declared {
+                if related(&linker, class, name) {
+                    declared_used.insert((*function, name));
+                }
+            }
+            if let Some(ignore) = module.ignores.get(&def_line) {
+                for name in &ignore.classes {
+                    if related(&linker, class, name) {
+                        ignores_used.insert((function.module, def_line, name));
+                    }
+                }
+            }
+            for (line, ignore) in source
+                .ignores
+                .range(lines(source, place.at, place.statement))
+            {
+                for name in &ignore.classes {
+                    if related(&linker, class, name) {
+                        ignores_used.insert((place.function.module, *line, name));
+                    }
+                }
+            }
 
             let allowed = world
                 .know
@@ -203,15 +234,75 @@ pub fn analyse(world: &mut World) -> Analysis {
         .findings
         .sort_by_key(|finding| place(&finding.origin));
 
+    // a silencer is only told off where we can see all there is. an ignore on a line with a
+    // call nothing is known of, or a root that reaches a call we couldn't place, may be right
+    // about something we can't see
+    let mut excused: BTreeSet<(u32, u32)> = BTreeSet::new();
+    for (function, at, statement) in &linker.silent {
+        let module = &world.modules[function.module as usize];
+        excused.extend(lines(module, *at, *statement).map(|line| (function.module, line)));
+    }
+    let blind = blind(&linker);
+    for root in roots.intersection(&blind) {
+        let module = &world.modules[root.module as usize];
+        let def = module.funcs[root.index as usize].def;
+        excused.insert((root.module, module.line(def.start().to_u32())));
+    }
+
     for (index, module) in world.modules.iter().take(world.own).enumerate() {
-        for ignore in module.ignores.values().filter(|ignore| ignore.bare) {
+        let index = index as u32;
+
+        for (line, ignore) in &module.ignores {
+            let dead: Vec<&str> = ignore
+                .classes
+                .iter()
+                .map(String::as_str)
+                .filter(|name| !ignores_used.contains(&(index, *line, *name)))
+                .collect();
+
+            let message = if ignore.bare {
+                "an ignore needs its classes: `# ra: ignore[OSError]`".into()
+            } else if !dead.is_empty() && !excused.contains(&(index, *line)) {
+                format!(
+                    "ignore[{}] stops nothing: no such exception gets out from here",
+                    dead.join(", ")
+                )
+            } else {
+                continue;
+            };
             analysis.complaints.push(Complaint {
-                module: index as u32,
+                module: index,
                 at: ignore.at,
-                message: "an ignore needs its classes: `# ra: ignore[OSError]`".into(),
+                message,
             });
         }
     }
+
+    for function in roots.difference(&blind) {
+        let definition = &world.modules[function.module as usize].funcs[function.index as usize];
+        let dead: Vec<&str> = definition
+            .declared
+            .iter()
+            .map(String::as_str)
+            .filter(|name| !declared_used.contains(&(*function, *name)))
+            .collect();
+        if !dead.is_empty() {
+            analysis.complaints.push(Complaint {
+                module: function.module,
+                at: definition.def,
+                message: format!(
+                    "{} is in {}()'s raises, but can't get out of it",
+                    dead.join(", "),
+                    definition.qualname
+                ),
+            });
+        }
+    }
+
+    analysis.complaints.sort_by(|a, b| {
+        (&world.modules[a.module as usize].path, a.at.start())
+            .cmp(&(&world.modules[b.module as usize].path, b.at.start()))
+    });
 
     analysis.sites = flow.sites();
     analysis.stats = Stats {
@@ -235,16 +326,55 @@ fn listed(linker: &Linker, class: &str, names: &[String]) -> bool {
     names.iter().any(|name| linker.is_a(class, name))
 }
 
-/// whether an ignore comment on the origin's lines names the class
-fn ignored(linker: &Linker, module: &Module, origin: &Origin, class: &str) -> bool {
-    let first = module.line(origin.at.start().to_u32());
+/// the project's own functions that reach a call we couldn't place, so may let out more
+/// than we know of
+fn blind(linker: &Linker) -> BTreeSet<FnRef> {
+    let mut callers: BTreeMap<FnRef, Vec<FnRef>> = BTreeMap::new();
+    for (function, body) in &linker.linked {
+        let mut targets = Vec::new();
+        collect_targets(body, &mut targets);
+        for target in targets {
+            callers.entry(target).or_default().push(*function);
+        }
+    }
+
+    let mut blind = BTreeSet::new();
+    let mut queue: Vec<FnRef> = linker
+        .unplaced
+        .iter()
+        .map(|(function, ..)| *function)
+        .collect();
+    while let Some(function) = queue.pop() {
+        if blind.insert(function) {
+            queue.extend(callers.get(&function).into_iter().flatten());
+        }
+    }
+
+    blind
+}
+
+/// whether a silencer's class could be about an exception: either is a kind of the other.
+/// a docstring that says FileNotFoundError where OSError gets out isn't wrong, only narrow
+fn related(linker: &Linker, class: &str, name: &str) -> bool {
+    linker.is_a(class, name) || linker.is_a(name, class)
+}
+
+/// the lines an ignore comment for a place may be on: from where it starts to where its
+/// statement ends
+fn lines(module: &Module, at: TextRange, statement: TextRange) -> RangeInclusive<u32> {
+    let first = module.line(at.start().to_u32());
     let last = module
-        .line(origin.statement.end().to_u32().saturating_sub(1))
+        .line(statement.end().to_u32().saturating_sub(1))
         .max(first);
 
+    first..=last
+}
+
+/// whether an ignore comment on the origin's lines names the class
+fn ignored(linker: &Linker, module: &Module, origin: &Origin, class: &str) -> bool {
     module
         .ignores
-        .range(first..=last)
+        .range(lines(module, origin.at, origin.statement))
         .any(|(_, ignore)| listed(linker, class, &ignore.classes))
 }
 
