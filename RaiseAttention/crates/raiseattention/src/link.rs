@@ -882,13 +882,13 @@ impl<'w> Linker<'w> {
         matches!(ancestor, "Exception" | "BaseException")
     }
 
-    /// the classes an except clause or a suppress() names, or None if it could be anything
+    /// the classes an isinstance check names, or None if any of them can't be told
     fn catches(&mut self, scope: FnRef, classes: &[Expr]) -> Option<Vec<String>> {
         let mut names = Vec::new();
 
         for class in classes {
             match self.tuple(scope, class) {
-                Some(members) => names.extend(self.catches(scope, &members)?),
+                Some((within, members)) => names.extend(self.catches(within, &members)?),
                 None => names.push(self.class_name(scope, class)?),
             }
         }
@@ -896,10 +896,28 @@ impl<'w> Linker<'w> {
         Some(names)
     }
 
-    /// the members of a tuple of classes, written out or kept in a variable: `ERRORS = (A, B)`
-    fn tuple(&self, scope: FnRef, expression: &Expr) -> Option<Vec<Expr>> {
+    /// the classes an except clause or a suppress() names, as far as they can be told
+    ///
+    /// one that can't be told is left out, so it catches nothing: a handler that might
+    /// catch something is no reason to say nothing gets out
+    fn caught(&mut self, scope: FnRef, classes: &[Expr]) -> Vec<String> {
+        let mut names = Vec::new();
+
+        for class in classes {
+            match self.tuple(scope, class) {
+                Some((within, members)) => names.extend(self.caught(within, &members)),
+                None => names.extend(self.class_name(scope, class)),
+            }
+        }
+
+        names
+    }
+
+    /// the members of a tuple of classes, and the scope they're written in. the tuple may
+    /// be written out, kept in a variable (`ERRORS = (A, B)`) or imported from where it's kept
+    fn tuple(&mut self, scope: FnRef, expression: &Expr) -> Option<(FnRef, Vec<Expr>)> {
         match expression {
-            Expr::Tuple(members) => Some(members.clone()),
+            Expr::Tuple(members) => Some((scope, members.clone())),
 
             Expr::Name(name) => {
                 let module = self.module(scope.module);
@@ -909,10 +927,27 @@ impl<'w> Linker<'w> {
                     let function = &module.funcs[current as usize];
 
                     if let Some(binds) = function.locals.get(name) {
-                        return binds.iter().find_map(|bind| match bind {
+                        let written = binds.iter().find_map(|bind| match bind {
                             Bind::Value(Expr::Tuple(members)) => Some(members.clone()),
                             _ => None,
                         });
+                        if let Some(members) = written {
+                            let within = FnRef {
+                                module: scope.module,
+                                index: current,
+                            };
+                            return Some((within, members));
+                        }
+
+                        let import = binds.iter().find_map(|bind| match bind {
+                            Bind::Import(Import {
+                                module,
+                                name: Some(name),
+                            }) => Some((module.clone(), name.clone())),
+                            _ => None,
+                        })?;
+
+                        return self.kept(module.depth, &import.0, &import.1, 0);
                     }
                     index = function.parent;
                 }
@@ -921,6 +956,39 @@ impl<'w> Linker<'w> {
             }
 
             _ => None,
+        }
+    }
+
+    /// a tuple kept at the top of another module of the project, through re-exports
+    fn kept(
+        &mut self,
+        depth: u8,
+        module: &str,
+        name: &str,
+        hops: u8,
+    ) -> Option<(FnRef, Vec<Expr>)> {
+        let found = self.world.module(module, depth)?;
+        let scope = FnRef {
+            module: found,
+            index: 0,
+        };
+
+        match self.tuple(scope, &Expr::Name(name.into())) {
+            Some(tuple) => Some(tuple),
+            None if hops < 4 => {
+                let module = self.module(found);
+                let binds = module.funcs[0].locals.get(name)?;
+                let (next, name) = binds.iter().find_map(|bind| match bind {
+                    Bind::Import(Import {
+                        module,
+                        name: Some(name),
+                    }) => Some((module.clone(), name.clone())),
+                    _ => None,
+                })?;
+
+                self.kept(depth, &next, &name, hops + 1)
+            }
+            None => None,
         }
     }
 
@@ -1125,9 +1193,7 @@ impl<'w> Linker<'w> {
                     finally,
                 } => {
                     let handlers = handlers.iter().map(|Handler { classes, body }| Catch {
-                        classes: classes
-                            .as_ref()
-                            .and_then(|classes| self.catches(scope, classes)),
+                        classes: classes.as_ref().map(|classes| self.caught(scope, classes)),
                         body: self.nodes(scope, body),
                     });
                     let handlers = handlers.collect();
@@ -1141,7 +1207,7 @@ impl<'w> Linker<'w> {
                 }
 
                 Node::Suppress { classes, body } => linked.push(Linked::Suppress {
-                    classes: self.catches(scope, classes),
+                    classes: Some(self.caught(scope, classes)),
                     body: self.nodes(scope, body),
                 }),
 

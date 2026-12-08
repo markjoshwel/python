@@ -456,6 +456,14 @@ impl Walker<'_> {
                     }
                     _ => self.assign(&assign.target, Bind::Annot(annotation(&assign.annotation))),
                 }
+
+                // `ERRORS: tuple[type[Exception], ...] = (A, B)` is still a tuple of classes
+                if let Some(ast::Expr::Tuple(_)) = assign.value.as_deref() {
+                    self.assign(
+                        &assign.target,
+                        Bind::Value(lower(assign.value.as_deref().unwrap())),
+                    );
+                }
             }
 
             // `type Pool = Connection[DictRow]`
@@ -2158,6 +2166,8 @@ fn lower(expression: &ast::Expr) -> Expr {
         ast::Expr::Await(awaited) => lower(&awaited.value),
         ast::Expr::Named(named) => lower(&named.value),
         ast::Expr::Tuple(tuple) => Expr::Tuple(tuple.elts.iter().map(lower).collect()),
+        // `(A, *MORE)` holds what MORE holds, which is how a tuple inside a tuple is read too
+        ast::Expr::Starred(starred) => lower(&starred.value),
         _ => Expr::Unknown,
     }
 }
