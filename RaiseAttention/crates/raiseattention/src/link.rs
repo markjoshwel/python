@@ -39,6 +39,8 @@ enum Val {
     /// something outside the project, by its dotted name
     Ext(String),
     ExtInstance(String),
+    /// a container of these, as an annotation says
+    Many(Box<Val>),
     Unknown,
 }
 
@@ -409,7 +411,12 @@ impl<'w> Linker<'w> {
     fn bound(&mut self, scope: FnRef, bind: &Bind) -> Val {
         match bind {
             Bind::Annot(annotation) => instance(self.eval(scope, annotation)),
-            Bind::Value(value) | Bind::Enter(value) => self.eval(scope, value),
+            Bind::Value(value) => self.eval(scope, value),
+            // a `@contextmanager` is written as giving a Generator[X], and entering it gives X
+            Bind::Enter(value) => match self.eval(scope, value) {
+                Val::Many(each) => *each,
+                value => value,
+            },
             Bind::Func(index) => Val::Func(FnRef {
                 module: scope.module,
                 index: *index,
@@ -447,6 +454,14 @@ impl<'w> Linker<'w> {
                 let callee = self.eval(scope, callee);
                 self.result(callee)
             }
+            Expr::Many(class) => {
+                let each = instance(self.eval(scope, class));
+                Val::Many(Box::new(each))
+            }
+            Expr::Each(values) => match self.eval(scope, values) {
+                Val::Many(each) => *each,
+                _ => Val::Unknown,
+            },
             Expr::Tuple(_) | Expr::Unknown => Val::Unknown,
         };
 
@@ -518,7 +533,7 @@ impl<'w> Linker<'w> {
                 }
             }
 
-            Val::Func(_) | Val::Unknown => Val::Unknown,
+            Val::Func(_) | Val::Many(_) | Val::Unknown => Val::Unknown,
         }
     }
 
@@ -1270,6 +1285,7 @@ fn instance(class: Val) -> Val {
     match class {
         Val::Class(class) => Val::Instance(class),
         Val::Ext(name) => Val::ExtInstance(name),
+        Val::Many(each) => Val::Many(each),
         _ => Val::Unknown,
     }
 }

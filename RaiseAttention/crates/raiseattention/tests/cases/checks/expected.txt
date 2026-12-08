@@ -18,8 +18,6 @@ checks.py:100:15: uncaught ValueError? from path.relative_to()
     gets out through listed_elsewhere()
 9 places let exceptions out uncaught
 calls it couldn't place:
-    checks.py:20:13: path.relative_to()
-    checks.py:20:57: path.is_relative_to()
     checks.py:92:15: path.relative_to()
     checks.py:94:15: path.relative_to()
     checks.py:95:13: path.relative_to()

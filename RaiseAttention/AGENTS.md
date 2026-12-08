@@ -100,8 +100,10 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
   "possible native exception"
 - functions kept in a dict or list and called from there aren't followed, so they look
   like roots, which is right by accident
-- no typing of loop variables, comprehension variables or generics. with call results
-  that aren't typed, these are most of what `check --unplaced` lists
+- loop and comprehension variables are typed only from a container annotation:
+  `list[X]`, `Iterator[X]`, `tuple[X, ...]`, a `@contextmanager`'s `Generator[X]`. dicts,
+  `zip()`, and what installed code returns aren't, and with call results that aren't
+  typed, these are most of what `check --unplaced` lists
 - nothing follows values, so a raise that guards against a bug, or a parse of data the
   program wrote itself, are told all the same. only a check right around a call, of
   the same names, rules something out

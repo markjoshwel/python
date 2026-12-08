@@ -199,6 +199,40 @@ impl Walker<'_> {
         }
     }
 
+    /// bind a loop's target to one of what it goes over: `for x in xs`, `for x in sorted(xs)`,
+    /// `for i, x in enumerate(xs)`
+    fn bind_each(&mut self, target: &ast::Expr, values: &ast::Expr) {
+        let wrapped = |call: &ast::ExprCall, names: &[&str]| {
+            matches!(call.func.as_ref(), ast::Expr::Name(name) if names.contains(&name.id.as_str()))
+                && call.arguments.args.len() == 1
+                && !call.arguments.args[0].is_starred_expr()
+        };
+
+        // the same things, in another order or container
+        let mut values = values;
+        while let ast::Expr::Call(call) = values
+            && wrapped(
+                call,
+                &["sorted", "reversed", "list", "tuple", "set", "frozenset"],
+            )
+        {
+            values = &call.arguments.args[0];
+        }
+
+        match (target, values) {
+            (ast::Expr::Name(name), values) => {
+                self.bind(&name.id, Bind::Value(Expr::Each(Box::new(lower(values)))));
+            }
+            (ast::Expr::Tuple(pair), ast::Expr::Call(call))
+                if pair.elts.len() == 2 && wrapped(call, &["enumerate"]) =>
+            {
+                self.bind_opaque(&pair.elts[0]);
+                self.bind_each(&pair.elts[1], &call.arguments.args[0]);
+            }
+            (target, _) => self.bind_opaque(target),
+        }
+    }
+
     /// bind an assignment's target to its value, or to its annotation if it has one
     fn assign(&mut self, target: &ast::Expr, bind: Bind) {
         match target {
@@ -296,7 +330,7 @@ impl Walker<'_> {
             Stmt::For(stmt) => {
                 self.statement = stmt.iter.range();
                 self.expression(&stmt.iter, out);
-                self.bind_opaque(&stmt.target);
+                self.bind_each(&stmt.target, &stmt.iter);
 
                 // `for path in base.glob("*")`: each path is under base
                 let depth = self.facts.len();
@@ -904,7 +938,7 @@ impl Expressions<'_, '_> {
 
         for (index, generator) in generators.iter().enumerate() {
             self.visit_expr(&generator.iter);
-            self.walker.bind_opaque(&generator.target);
+            self.walker.bind_each(&generator.target, &generator.iter);
             self.visit_expr(&generator.target);
 
             if let Some(fact) = listed(&generator.target, &generator.iter) {
@@ -1423,6 +1457,35 @@ fn annotation(expression: &ast::Expr) -> Expr {
             Some("Optional" | "Final" | "ClassVar" | "Required" | "NotRequired") => {
                 annotation(&subscript.slice)
             }
+
+            // list[X], Iterator[X], Generator[X, None, None], tuple[X, ...]: what going over
+            // one gives. a mapping gives its keys, which is rarely what's wanted, so it's left
+            Some(
+                "list" | "List" | "set" | "Set" | "frozenset" | "FrozenSet" | "deque" | "Deque"
+                | "Sequence" | "MutableSequence" | "AbstractSet" | "MutableSet" | "Collection"
+                | "Iterable" | "Iterator" | "Generator" | "Reversible" | "AsyncIterable"
+                | "AsyncIterator" | "AsyncGenerator",
+            ) => {
+                let each = match subscript.slice.as_ref() {
+                    ast::Expr::Tuple(tuple) => tuple.elts.first(),
+                    each => Some(each),
+                };
+                match each.map(annotation) {
+                    Some(Expr::Unknown) | None => Expr::Unknown,
+                    Some(each) => Expr::Many(Box::new(each)),
+                }
+            }
+            Some("tuple" | "Tuple") => match subscript.slice.as_ref() {
+                ast::Expr::Tuple(tuple)
+                    if tuple.elts.len() == 2 && tuple.elts[1].is_ellipsis_literal_expr() =>
+                {
+                    match annotation(&tuple.elts[0]) {
+                        Expr::Unknown => Expr::Unknown,
+                        each => Expr::Many(Box::new(each)),
+                    }
+                }
+                _ => Expr::Unknown,
+            },
             Some("Annotated") => match subscript.slice.as_ref() {
                 ast::Expr::Tuple(tuple) => tuple.elts.first().map_or(Expr::Unknown, annotation),
                 _ => Expr::Unknown,

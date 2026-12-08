@@ -17,6 +17,11 @@ pub enum Expr {
     /// the result of calling the inner expression
     Call(Box<Expr>),
     Tuple(Vec<Expr>),
+    /// a container of instances of the inner class, as an annotation says: `list[Path]`,
+    /// `Iterator[Path]`, or the `Generator[Connection]` a `@contextmanager` is written as
+    Many(Box<Expr>),
+    /// one of what going over the inner expression gives: `x` in `for x in xs`
+    Each(Box<Expr>),
     Unknown,
 }
 
@@ -40,6 +45,8 @@ impl Expr {
             },
             Expr::Call(inner) => format!("{}()", inner.render()),
             Expr::Tuple(_) => "(…)".into(),
+            Expr::Many(inner) => format!("[{}]", inner.render()),
+            Expr::Each(inner) => format!("each of {}", inner.render()),
             Expr::Unknown => "…".into(),
         }
     }
