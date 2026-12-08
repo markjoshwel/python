@@ -95,6 +95,24 @@ commands here run from `RaiseAttention/`, not the repository root
 - libsightseeing and libsoulsearching used to live in `src/`. libsightseeing is its own
   project in the repository now, and libsoulsearching was dropped
 
+## releasing
+
+built on a mac and uploaded by hand, from this folder
+
+1. bump the version in five places, to the day: `pyproject.toml` says `2026.12.9b1`, and
+   `crates/raiseattention/Cargo.toml`, `editors/zed/Cargo.toml`,
+   `editors/zed/extension.toml` and `flake.nix` say `2026.12.9-beta.1`. then
+   `cargo check`, and `cargo check` in `editors/zed`, so both `Cargo.lock`s follow
+2. `./release.sh` builds the sdist and the wheels into `dist/`: macos arm64 and x86_64,
+   linux x86_64 and aarch64 (manylinux2014, linked with zig), and windows x86_64. it
+   refuses when the five versions disagree, and uploads nothing
+3. `uv publish dist/*`
+4. tag it `raiseattention-<version>` in cargo's spelling, `raiseattention-2026.12.9-beta.1`,
+   and push the tag
+
+the windows wheel is the one that's never run here. the `windows-wheel` jobs in CI build
+it the same way on linux and run it on windows
+
 ## style
 
 - lowercase, british, terse. no full stop at the end of a paragraph, a list item or a

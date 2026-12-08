@@ -103,3 +103,47 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+
+  # the windows wheel, cross-built from linux the way release.sh builds it from a mac
+  windows-wheel:
+    name: 'windows wheel: cross-built with zig'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: uvx --from 'maturin[zig]>=1.7,<2' maturin build --release --out dist --zig --target x86_64-pc-windows-gnu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-wheel
+          path: RaiseAttention/dist/*.whl
+          retention-days: 7
+
+  # and on windows: installed with pip, it has to find the one uncaught exception there is
+  windows-wheel-runs:
+    name: 'windows wheel: pip install and check'
+    needs: windows-wheel
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-wheel
+          path: RaiseAttention/dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install (Get-ChildItem dist/*.whl).FullName
+        shell: pwsh
+      # copied out of the repository, whose configuration leaves crates/ out
+      - name: check the caught case
+        shell: bash
+        run: |
+          cp -r crates/raiseattention/tests/cases/caught "$RUNNER_TEMP/caught"
+          set +e
+          raiseattention check "$RUNNER_TEMP/caught" > "$RUNNER_TEMP/out.txt"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/out.txt"
+          test "$code" -eq 1
+          tr -d '\r' < "$RUNNER_TEMP/out.txt" | grep -qx '1 place lets exceptions out uncaught'
