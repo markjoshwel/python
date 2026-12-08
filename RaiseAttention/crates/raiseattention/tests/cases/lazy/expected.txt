@@ -1,0 +1,6 @@
+main.py:30:12: uncaught ImportError~ from the lazy import of yaml
+    gets out through parse()
+settings.py:5:8: uncaught OSError, UnicodeDecodeError from Path().read_text()
+    gets out through settings.py itself
+    gets out through settings.py itself ← show()
+2 places let exceptions out uncaught

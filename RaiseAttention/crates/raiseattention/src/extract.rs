@@ -39,9 +39,17 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         caught: Vec::new(),
         facts: Vec::new(),
         statement: TextRange::default(),
+        lazy: HashMap::new(),
     };
 
     if let ast::Mod::Module(tree) = parsed.syntax() {
+        // a function may use a lazy import written further down, so they're found first
+        let mut lazy = Lazy(Vec::new());
+        lazy.visit_body(&tree.body);
+        for statement in lazy.0 {
+            walker.lazy_imports(statement);
+        }
+
         let mut body = Vec::new();
         walker.statements(&tree.body, &mut body);
         walker.funcs[0].body = body;
@@ -161,6 +169,8 @@ struct Walker<'a> {
     statement: TextRange,
     /// what the checks around the code being walked make sure of
     facts: Vec<Fact>,
+    /// names the module binds with `lazy import`, and what each imports when it's first used
+    lazy: HashMap<String, Import>,
 }
 
 impl Walker<'_> {
@@ -254,6 +264,69 @@ impl Walker<'_> {
 
             _ => self.bind_opaque(target),
         }
+    }
+
+    /// what each name a module-level `lazy import` binds will import
+    fn lazy_imports(&mut self, statement: &Stmt) {
+        match statement {
+            Stmt::Import(import) => {
+                for alias in &import.names {
+                    let module = alias.name.id.as_str();
+                    let name = alias.asname.as_ref().map_or_else(
+                        || module.split('.').next().unwrap_or(module),
+                        |name| name.id.as_str(),
+                    );
+
+                    self.lazy.entry(name.into()).or_insert(Import {
+                        module: module.into(),
+                        name: None,
+                    });
+                }
+            }
+            Stmt::ImportFrom(import) => {
+                let module = self.absolute(
+                    import.module.as_ref().map(|module| module.id.as_str()),
+                    import.level,
+                );
+
+                for alias in &import.names {
+                    let name = alias.asname.as_ref().unwrap_or(&alias.name).id.as_str();
+                    self.lazy.entry(name.into()).or_insert(Import {
+                        module: module.clone(),
+                        name: Some(alias.name.id.to_string()),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// what a lazily imported name imports, if reading it here reads the module's lazy
+    /// binding: not a local of the function or the class, and not bound again since
+    fn lazy_import(&self, name: &str) -> Option<&Import> {
+        let import = self.lazy.get(name)?;
+
+        if let Some(class) = self.class
+            && self.classes[class as usize].attrs.contains_key(name)
+        {
+            return None;
+        }
+
+        let mut index = Some(self.current);
+        while let Some(current) = index
+            && current != 0
+        {
+            let function = &self.funcs[current as usize];
+            if function.locals.contains_key(name) {
+                return None;
+            }
+            index = function.parent;
+        }
+
+        let module = self.funcs[0].locals.get(name);
+        let imported =
+            module.is_none_or(|binds| binds.iter().all(|bind| matches!(bind, Bind::Import(_))));
+        (imported && (self.current != 0 || module.is_some())).then_some(import)
     }
 
     fn expression(&mut self, expression: &ast::Expr, out: &mut Vec<Node>) {
@@ -763,6 +836,22 @@ impl Walker<'_> {
     }
 }
 
+/// the `lazy import` statements of a module. python allows them only at its top level
+struct Lazy<'ast>(Vec<&'ast Stmt>);
+
+impl<'ast> Visitor<'ast> for Lazy<'ast> {
+    fn visit_stmt(&mut self, statement: &'ast Stmt) {
+        match statement {
+            Stmt::Import(ast::StmtImport { is_lazy: true, .. })
+            | Stmt::ImportFrom(ast::StmtImportFrom { is_lazy: true, .. }) => self.0.push(statement),
+            Stmt::FunctionDef(_) | Stmt::ClassDef(_) => {}
+            _ => visitor::walk_stmt(self, statement),
+        }
+    }
+
+    fn visit_expr(&mut self, _: &'ast ast::Expr) {}
+}
+
 /// finds the calls and attribute reads in an expression
 struct Expressions<'w, 'a> {
     walker: &'w mut Walker<'a>,
@@ -841,6 +930,17 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                         statement,
                         implicit: true,
                         callbacks: Vec::new(),
+                    });
+                }
+            }
+
+            // `lazy import x` imports x where x is first read, so this may be where
+            ast::Expr::Name(name) if name.ctx.is_load() => {
+                if let Some(import) = self.walker.lazy_import(&name.id) {
+                    self.out.push(Node::Import {
+                        import: import.clone(),
+                        at: name.range(),
+                        statement,
                     });
                 }
             }

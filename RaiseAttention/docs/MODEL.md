@@ -78,6 +78,11 @@ a root is a place with no caller in the project to pass the problem to:
 - a function nothing in the project calls: a `main`, a route handler, a callback handed
   to a framework, a public function nobody uses inside
 
+an `import` lets nothing in where it's written. a module's body is a root of its own,
+since anything may import it. a `lazy import` happens where its name is first read, so
+that's where the module's body runs, and where `ImportError` comes out if the module
+isn't the project's. a handler around the `lazy import` itself catches neither
+
 this is where "strict or not" turns out to be two dials and not one. the level is how
 much to tell. the roots are who's responsible:
 

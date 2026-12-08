@@ -161,6 +161,13 @@ pub enum Node {
     },
     /// `with suppress(...)`
     Suppress { classes: Vec<Expr>, body: Vec<Node> },
+    /// a use of a name a `lazy import` bound, which is where the importing happens. `module`
+    /// is the module's whole dotted name, not only the name it binds
+    Import {
+        import: Import,
+        at: TextRange,
+        statement: TextRange,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

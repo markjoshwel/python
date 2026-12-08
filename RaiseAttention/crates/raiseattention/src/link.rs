@@ -1104,6 +1104,22 @@ impl<'w> Linker<'w> {
                     classes: self.catches(scope, classes),
                     body: self.nodes(scope, body),
                 }),
+
+                Node::Import {
+                    import,
+                    at,
+                    statement,
+                } => {
+                    let (targets, raises) = self.lazy(scope, import);
+                    let what = format!("the lazy import of {}", import.module);
+                    let origin = self.origin(scope, *at, *statement, what);
+
+                    linked.push(Linked::Call {
+                        targets,
+                        raises,
+                        origin,
+                    });
+                }
             }
         }
 
@@ -1230,6 +1246,51 @@ impl<'w> Linker<'w> {
 
             _ => {}
         }
+
+        (targets, raises)
+    }
+
+    /// what a lazy import does where it happens: run the bodies of the project's modules
+    /// it imports, or fail with ImportError if what it imports isn't the project's own
+    ///
+    /// an installed module's body isn't followed, as it isn't for an eager import, and nor
+    /// are installed code's own lazy imports
+    fn lazy(&mut self, scope: FnRef, import: &Import) -> (Vec<FnRef>, Raises) {
+        if !self.own(scope) {
+            return (Vec::new(), Vec::new());
+        }
+
+        let depth = self.module(scope.module).depth;
+        let own = |linker: &mut Linker, name: &str| {
+            linker
+                .world
+                .module(name, depth)
+                .filter(|module| (*module as usize) < linker.world.own)
+        };
+
+        // `import a.b.c` runs a, a.b and a.b.c, and `from a.b import c` runs c too if it's
+        // a module
+        let mut names: Vec<String> = Vec::new();
+        for part in import.module.split('.') {
+            names.push(match names.last() {
+                Some(parent) => format!("{parent}.{part}"),
+                None => part.into(),
+            });
+        }
+        let found = own(self, &import.module).is_some();
+        if found && let Some(name) = &import.name {
+            names.push(format!("{}.{name}", import.module));
+        }
+
+        let targets = names
+            .iter()
+            .filter_map(|name| own(self, name))
+            .map(|module| FnRef { module, index: 0 })
+            .collect();
+        let raises = match found {
+            true => Vec::new(),
+            false => vec![("ImportError".into(), Kind::Bug)],
+        };
 
         (targets, raises)
     }
