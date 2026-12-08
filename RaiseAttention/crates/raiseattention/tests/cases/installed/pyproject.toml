@@ -1,0 +1,3 @@
+[tool.raiseattention]
+venv = "installed"
+exclude = ["installed/**"]

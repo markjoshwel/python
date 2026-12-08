@@ -854,6 +854,8 @@ fn arguments(arguments: &ast::Arguments) -> Args {
         literal: arguments.args.first().is_none_or(constant),
         numeric: arguments.args.first().is_some_and(numeric),
         outside: arguments.args.first().is_some_and(outside),
+        first: arguments.args.first().map(lower),
+        memory: false,
     }
 }
 

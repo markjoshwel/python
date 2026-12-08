@@ -27,9 +27,10 @@ fn cases() {
 
     let mut failed = Vec::new();
     for directory in directories {
-        // nothing installed is read, so a case says the same on every machine
+        // nothing installed is read but what a case brings, so a case says the same on
+        // every machine
         let mut config = Config::load(&directory).unwrap();
-        config.external = false;
+        config.external &= config.venv.is_some();
 
         let mut world = World::open(&directory, config, &HashMap::new(), Cache::new()).unwrap();
         let analysis = analyse(&mut world);

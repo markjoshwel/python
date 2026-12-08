@@ -1,0 +1,3 @@
+app.py:14:5: uncaught keys.EmptyError from Client().fetch()
+    gets out through uncaught()
+1 place lets exceptions out uncaught

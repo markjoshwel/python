@@ -154,6 +154,8 @@ pub enum Guard {
     UnlessLiteral,
     /// not when the first argument is a number
     UnlessNumeric,
+    /// not when the first argument is a buffer in memory: `ZipFile(BytesIO(data))`
+    UnlessMemory,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,6 +183,7 @@ impl Raise {
             Guard::UnlessCount(count) => args.positional < *count && keyword("default").is_none(),
             Guard::UnlessLiteral => !args.literal,
             Guard::UnlessNumeric => !args.numeric && args.positional > 0,
+            Guard::UnlessMemory => !args.memory,
         })
     }
 
@@ -415,6 +418,7 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
                 ("if", name) => Guard::If(name.into()),
                 ("unless", "literal") => Guard::UnlessLiteral,
                 ("unless", "numeric") => Guard::UnlessNumeric,
+                ("unless", "memory") => Guard::UnlessMemory,
                 ("unless", value) => match value.parse() {
                     Ok(count) => Guard::UnlessCount(count),
                     Err(_) => Guard::Unless(value.into()),

@@ -3,7 +3,7 @@
 # read after stdlib-3.15.pyras, so an entry here replaces the mined one of the same
 # name. docs/PYRAS.md explains the format. in short:
 #
-#   name: Class, Class if keyword|outside, Class unless keyword|count|literal|numeric
+#   name: Class, Class if keyword|outside, Class unless keyword|count|literal|numeric|memory
 #   Class!  the world's fault, always told      Class?  maybe, told when strict
 #   Class~  a bug, told when pedantic           -       raises nothing worth telling
 #   name -> Class    what calling it returns    name = Class    what the attribute is
@@ -124,12 +124,15 @@ time.strptime: ValueError! unless literal
 # parsing what came from outside
 
 json.{loads,load}: json.JSONDecodeError
-json.{dumps,dump}: TypeError, ValueError?
+# a circular reference is the only ValueError, unless allow_nan=False is asked for
+json.{dumps,dump}: TypeError, ValueError~
 json.JSONDecoder.{decode,raw_decode}: json.JSONDecodeError
 tomllib.{loads,load}: tomllib.TOMLDecodeError
 
 ast.parse: SyntaxError!, ValueError?
 ast.literal_eval: SyntaxError!, ValueError!
+# its source pops from a queue it's just checked isn't empty
+ast.{walk,iter_child_nodes,iter_fields}: -
 
 # a pattern written in the source is checked the first time it runs, and then it's right for ever
 re.{compile,search,match,fullmatch,sub,subn,split,findall,finditer}: re.PatternError? unless literal
@@ -158,7 +161,7 @@ email.message_from_string: -
 csv.{reader,writer,DictReader,DictWriter}: -
 configparser.ConfigParser.read: configparser.Error
 configparser.ConfigParser.{get,getint,getfloat,getboolean}: configparser.Error, ValueError?
-zipfile.ZipFile: zipfile.BadZipFile, OSError
+zipfile.ZipFile: zipfile.BadZipFile, OSError unless memory
 zipfile.ZipFile.{read,open,extract,extractall}: zipfile.BadZipFile, OSError, KeyError?
 zipfile.ZipFile.{namelist,infolist,close,__enter__,__exit__}: -
 tarfile.open: tarfile.TarError, OSError
@@ -189,7 +192,7 @@ http.client.HTTPSConnection.{request,connect,getresponse,send}: OSError, http.HT
 http.client.HTTPResponse.read: OSError, http.HTTPException
 smtplib.SMTP: OSError, smtplib.SMTPException
 smtplib.SMTP.{login,sendmail,send_message,starttls,ehlo,helo}: OSError, smtplib.SMTPException
-sqlite3.connect: sqlite3.Error
+sqlite3.connect: sqlite3.OperationalError
 sqlite3.connect -> sqlite3.Connection
 sqlite3.Connection.{execute,executemany,executescript,commit,rollback,backup,cursor}: sqlite3.Error
 sqlite3.Connection.{close,__enter__,__exit__}: -
@@ -246,6 +249,27 @@ gettext.translation: OSError
 
 
 # packages that are better told than read
+
+# what its source raises is mostly about patterns and parsers it was handed, which here
+# are written in the call
+bs4.BeautifulSoup: bs4.ParserRejectedMarkup?
+bs4.{Tag,BeautifulSoup}.{find_all,find,select,select_one,get_text,get,find_parent,find_parents}: -
+
+difflib.get_close_matches: -
+
+# its documentation's OSError is for a file. it's also how an encoder fails, which with
+# a buffer in memory is a mode it can't write, and that's the program's doing
+PIL.Image.Image.save: OSError unless memory, ValueError?, KeyError?
+
+# uvicorn turns what goes wrong at start-up into a message and an exit. what gets out
+# is from files it's given
+uvicorn.Config: OSError if log_config, json.JSONDecodeError if log_config
+uvicorn.run: OSError if log_config, json.JSONDecodeError if log_config, OSError if ssl_certfile, ssl.SSLError if ssl_certfile
+uvicorn.Server.run: -
+
+tomlkit.{parse,loads}: tomlkit.ParseError
+class tomlkit.TOMLKitError(Exception)
+class tomlkit.ParseError(ValueError, tomlkit.TOMLKitError)
 
 requests.{get,post,put,patch,delete,head,options,request}: requests.RequestException
 requests.Session.{get,post,put,patch,delete,head,options,request,send}: requests.RequestException

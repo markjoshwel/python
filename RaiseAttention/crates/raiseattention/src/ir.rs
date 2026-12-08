@@ -91,6 +91,10 @@ pub struct Args {
     pub numeric: bool,
     /// the first argument comes straight from outside: `input()`, `sys.argv`, `os.environ`
     pub outside: bool,
+    /// the first argument, for what linking can tell of it
+    pub first: Option<Expr>,
+    /// the first argument is a buffer in memory, not a file. linking sets it
+    pub memory: bool,
 }
 
 #[derive(Clone, Debug)]

@@ -183,6 +183,9 @@ const PLAIN: &[&str] = &[
     "StrEnum",
 ];
 
+/// buffers in memory, which don't fail the way a file does
+const MEMORY: &[&str] = &["io.BytesIO", "io.StringIO", "_io.BytesIO", "_io.StringIO"];
+
 /// the most first-party methods a bare method name may stand for
 const MAX_DUCKS: usize = 8;
 
@@ -302,7 +305,25 @@ impl<'w> Linker<'w> {
             // what an installed function's docstring says it raises, it raises
             if module.external {
                 for declared in &definition.declared {
-                    let class = linker.class_name(function, &Expr::Name(declared.clone()));
+                    // a docstring may name a class its module never imports. if it isn't a
+                    // builtin, it's most likely the one the package exports under that name
+                    let root = module.name.split('.').next().unwrap_or(&module.name);
+                    let exported = match linker.lookup(function, declared) {
+                        Val::Ext(ext)
+                            if ext == *declared && linker.world.know.bases(declared).is_none() =>
+                        {
+                            match linker.module_named(root, module.depth) {
+                                Val::Module(package) => match linker.member(package, declared) {
+                                    Val::Class(class) => Some(linker.register(class)),
+                                    _ => None,
+                                },
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    };
+                    let class = exported
+                        .or_else(|| linker.class_name(function, &Expr::Name(declared.clone())));
 
                     if let Some((class, kind)) = class
                         .and_then(|class| Some((kind_of(&class)?, class)))
@@ -1007,6 +1028,12 @@ impl<'w> Linker<'w> {
     ) -> (Vec<FnRef>, Vec<(String, Kind)>) {
         let mut targets = Vec::new();
         let mut raises = Vec::new();
+
+        let mut args = args.clone();
+        args.memory = args.first.as_ref().is_some_and(|first| {
+            matches!(self.eval(scope, first), Val::ExtInstance(class) if MEMORY.contains(&class.as_str()))
+        });
+        let args = &args;
 
         let own = self.own(scope);
         let known = |linker: &Linker, name: &str| -> Option<Vec<(String, Kind)>> {

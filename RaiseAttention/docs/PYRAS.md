@@ -64,6 +64,7 @@ next: StopIteration? unless 2
 | `unless 2` | unless there are at least that many positional arguments, or a `default=` |
 | `unless literal` | unless every argument is a constant |
 | `unless numeric` | unless the first argument is plainly a number |
+| `unless memory` | unless the first argument is a buffer in memory: `io.BytesIO`, `io.StringIO` |
 
 every guard of an item has to hold. the same class can be listed twice with different
 marks and guards, as `int` does

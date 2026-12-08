@@ -1,0 +1,7 @@
+memory.py:9:10: uncaught zipfile.BadZipFile from ZipFile()
+    gets out through from_memory()
+memory.py:15:5: uncaught zipfile.BadZipFile from ZipFile()
+    gets out through from_a_name()
+memory.py:19:5: uncaught OSError, zipfile.BadZipFile from ZipFile()
+    gets out through from_disk()
+3 places let exceptions out uncaught
