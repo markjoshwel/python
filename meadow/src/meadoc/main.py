@@ -1,9 +1,8 @@
-"""meadow: a docstring machine based on typing information.
+"""
+meadow's command line
 
 with all my heart, 2025-2026, mark joshwel <mark@joshwel.co>
-SPDX-License-Identifier: Unlicense OR 0BSD
-
-main entry point for the meadoc command-line interface.
+SPDX-License-Identifier: 0BSD
 """
 
 import argparse
@@ -14,7 +13,8 @@ from typing import Literal, TypedDict, cast
 
 
 class FileResult(TypedDict):
-    """result type for file processing in format command
+    """
+    what `meadoc format` did to one file
 
     attributes:
         `file: str`
@@ -37,7 +37,8 @@ class FileResult(TypedDict):
 
 
 class Issue(TypedDict):
-    """issue type for check command
+    """
+    one issue, as `meadoc check` reports it
 
     attributes:
         `file: str`
@@ -63,16 +64,20 @@ class Issue(TypedDict):
 
 
 from ._version import __version__  # noqa: E402
-from .config import Config, find_project_root  # noqa: E402
+from .config import Config, line_ending_for  # noqa: E402
 from .discovery import discover_python_files  # noqa: E402
-from .errors import ErrorSeverity  # noqa: E402
+from .errors import ErrorCode  # noqa: E402
 from .generator import DocstringUpdater  # noqa: E402
 from .markdown import MarkdownGenerator  # noqa: E402
 from .validator import MDFValidator  # noqa: E402
 
+# where the README's format half ends, for `meadoc about`
+ABOUT_CUT = "<!-- meadoc about: end -->"
+
 
 def create_parser() -> argparse.ArgumentParser:
-    """create the argument parser for meadoc.
+    """
+    meadow's argument parser
 
     returns: `argparse.ArgumentParser`
         configured argument parser with all subcommands
@@ -134,9 +139,9 @@ def create_parser() -> argparse.ArgumentParser:
         "--starting-header",
         type=int,
         choices=range(1, 7),
-        default=2,
+        default=None,
         metavar="N",
-        help="starting header level for api reference title (default: 2)",
+        help="starting header level for api reference title (default: 2, or the config's)",
     )
     _ = generate_parser.add_argument(
         "--no-toc",
@@ -167,14 +172,12 @@ def create_parser() -> argparse.ArgumentParser:
 
 
 def _add_common_args(parser: argparse.ArgumentParser) -> None:
-    """add common arguments to format, check, and generate subparsers.
+    """
+    add the arguments format, check and generate share
 
     arguments:
         `parser: argparse.ArgumentParser`
             the argument parser to add arguments to
-
-    returns: `none`
-        no return value
     """
     _ = parser.add_argument(
         "source",
@@ -195,22 +198,28 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
         help="glob pattern to exclude files",
     )
     _ = parser.add_argument(
+        "--ignore",
+        type=str,
+        action="append",
+        help="comma-separated error codes or names to not report, e.g. MDW100,MDW300",
+    )
+    _ = parser.add_argument(
         "-n",
         "--ignore-no-docstring",
         action="store_true",
-        help="ignore files without docstrings",
+        help="don't report missing docstrings (MDW100)",
     )
     _ = parser.add_argument(
         "-o",
         "--ignore-outdated",
         action="store_true",
-        help="ignore files with outdated docstrings",
+        help="don't report outdated docstrings (MDW3xx)",
     )
     _ = parser.add_argument(
         "-m",
         "--ignore-malformed",
         action="store_true",
-        help="ignore files with malformed docstrings",
+        help="don't report malformed docstrings (MDW2xx)",
     )
     _ = parser.add_argument(
         "-d",
@@ -227,14 +236,12 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_config_args(parser: argparse.ArgumentParser) -> None:
-    """add config-specific arguments to the config subparser.
+    """
+    add the config command's arguments
 
     arguments:
         `parser: argparse.ArgumentParser`
             the argument parser to add arguments to
-
-    returns: `none`
-        no return value
     """
     _ = parser.add_argument(
         "--include",
@@ -250,8 +257,48 @@ def _add_config_args(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _load_config(args: argparse.Namespace) -> Config:
+    """
+    load configuration and apply the shared command-line arguments to it
+
+    unknown codes passed to --ignore, or in the configuration's ignore list,
+    are reported on stderr
+
+    arguments:
+        `args: argparse.Namespace`
+            parsed command-line arguments
+
+    returns: `Config`
+        the configuration to use
+    """
+    config = Config.load()
+
+    include_patterns = cast(list[str] | None, args.include)
+    exclude_patterns = cast(list[str] | None, args.exclude)
+    if include_patterns:
+        config.include = include_patterns
+    if exclude_patterns:
+        config.exclude.extend(exclude_patterns)
+
+    for value in cast(list[str] | None, args.ignore) or []:
+        config.ignore.extend(code.strip() for code in value.split(","))
+    if cast(bool, args.ignore_no_docstring):
+        config.ignore.append(ErrorCode.MISSING_DOCSTRING.value)
+    if cast(bool, args.ignore_outdated):
+        config.ignore.append(ErrorCode.OUTDATED_MDF_DOCSTRING.value)
+    if cast(bool, args.ignore_malformed):
+        config.ignore.append(ErrorCode.MALFORMED_MDF_DOCSTRING.value)
+
+    _, unknown = ErrorCode.resolve(config.ignore)
+    for token in unknown:
+        print(f"meadoc: warning: unknown error code or name to ignore: '{token}'", file=sys.stderr)
+
+    return config
+
+
 def cmd_format(args: argparse.Namespace) -> int:
-    """handle the format command to generate or update docstrings.
+    """
+    meadoc format: add missing docstrings, and fix outdated ones if asked
 
     arguments:
         `args: argparse.Namespace`
@@ -260,20 +307,11 @@ def cmd_format(args: argparse.Namespace) -> int:
     returns: `int`
         exit code (0 for success)
     """
-    config = Config.load()
-
-    # update config from args
-    include_patterns = cast(list[str] | None, args.include)
-    exclude_patterns = cast(list[str] | None, args.exclude)
+    config = _load_config(args)
     sources = cast(list[Path], args.source)
     respect_gitignore_flag = not cast(bool, args.disrespect_gitignore)
     plumbing_mode = cast(bool, args.plumbing)
     fix_malformed_flag = cast(bool, args.fix_malformed)
-
-    if include_patterns:
-        config.include = include_patterns
-    if exclude_patterns:
-        config.exclude.extend(exclude_patterns)
 
     # discover files
     files = list(
@@ -292,7 +330,7 @@ def cmd_format(args: argparse.Namespace) -> int:
         return 0
 
     # process files
-    updater = DocstringUpdater(config)
+    updater = DocstringUpdater(config, todoc_message=cast(str, args.custom_todoc_message))
     results: list[FileResult] = []
 
     for file_path in files:
@@ -350,28 +388,20 @@ def cmd_format(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    """handle the check command to validate docstrings.
+    """
+    meadoc check: report docstring issues
 
     arguments:
         `args: argparse.Namespace`
             parsed command-line arguments
 
     returns: `int`
-        exit code (0 if no errors, 1 if issues found)
+        exit code, 0 if no issues were found, else 1
     """
-    config = Config.load()
-
-    # update config from args
-    include_patterns = cast(list[str] | None, args.include)
-    exclude_patterns = cast(list[str] | None, args.exclude)
+    config = _load_config(args)
     sources = cast(list[Path], args.source)
     respect_gitignore_flag = not cast(bool, args.disrespect_gitignore)
     plumbing_mode = cast(bool, args.plumbing)
-
-    if include_patterns:
-        config.include = include_patterns
-    if exclude_patterns:
-        config.exclude.extend(exclude_patterns)
 
     # discover files
     files = list(
@@ -392,7 +422,6 @@ def cmd_check(args: argparse.Namespace) -> int:
     # validate files
     validator = MDFValidator(config)
     all_issues: list[Issue] = []
-    has_errors = False
 
     for file_path in files:
         diagnostics = validator.validate_file(file_path)
@@ -407,9 +436,6 @@ def cmd_check(args: argparse.Namespace) -> int:
                 "severity": diag.severity.name if diag.severity else "ERROR",
             }
             all_issues.append(issue)
-
-            if diag.severity == ErrorSeverity.ERROR:
-                has_errors = True
 
     # output results
     if plumbing_mode:
@@ -439,11 +465,39 @@ def cmd_check(args: argparse.Namespace) -> int:
         else:
             print("success - no issues found")
 
-    return 1 if has_errors else 0
+    return 1 if all_issues else 0
+
+
+def _write_markdown(path: Path, markdown: str, line_ending: str) -> None:
+    """
+    write generated markdown to a file
+
+    arguments:
+        `path: Path`
+            file to write
+        `markdown: str`
+            the markdown, with lf line endings
+        `line_ending: str`
+            the generate line-ending setting. "auto" follows the file being
+            written over, if there is one
+    """
+
+    existing: str | None = None
+    if path.is_file():
+        try:
+            with path.open(encoding="utf-8", newline="") as file:
+                existing = file.read()
+        except (OSError, UnicodeDecodeError):
+            existing = None
+
+    ending = line_ending_for(line_ending, existing)
+    with path.open("w", encoding="utf-8", newline="") as file:
+        _ = file.write(markdown.replace("\n", ending))
 
 
 def cmd_generate(args: argparse.Namespace) -> int:
-    """handle the generate command to create markdown api documentation.
+    """
+    meadoc generate: write a markdown api reference
 
     arguments:
         `args: argparse.Namespace`
@@ -452,25 +506,17 @@ def cmd_generate(args: argparse.Namespace) -> int:
     returns: `int`
         exit code (0 for success)
     """
-    config = Config.load()
-
-    # update config from args
-    include_patterns = cast(list[str] | None, args.include)
-    exclude_patterns = cast(list[str] | None, args.exclude)
+    config = _load_config(args)
     sources = cast(list[Path], args.source)
     respect_gitignore_flag = not cast(bool, args.disrespect_gitignore)
     plumbing_mode = cast(bool, args.plumbing)
     output_path_str = cast(str | None, args.output)
-    starting_header = cast(Literal[1, 2, 3, 4, 5, 6], args.starting_header)
+    starting_header = cast(Literal[1, 2, 3, 4, 5, 6] | None, args.starting_header)
     no_toc = cast(bool, args.no_toc)
 
-    if include_patterns:
-        config.include = include_patterns
-    if exclude_patterns:
-        config.exclude.extend(exclude_patterns)
-
-    # update generate config from CLI args
-    config.generate.starting_header_level = starting_header
+    # command line arguments win over the configuration
+    if starting_header is not None:
+        config.generate.starting_header_level = starting_header
     if no_toc:
         config.generate.include_toc = False
 
@@ -492,7 +538,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
     # generate markdown
     generator = MarkdownGenerator(config.generate)
-    base_path = find_project_root()
+    base_path = config.root
     markdown = generator.generate_for_files(files, base_path)
 
     # collect and update external links
@@ -505,7 +551,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         print(json.dumps({"files": [str(f) for f in files], "markdown": markdown}))
     elif output_path_str:
         output_path = Path(output_path_str)
-        _ = output_path.write_text(markdown, encoding="utf-8")
+        _write_markdown(output_path, markdown, config.generate.line_ending)
         print(f"generated markdown written to {output_path_str}")
         print(f"\nprocessed {len(files)} file(s)")
     else:
@@ -516,7 +562,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 
 def cmd_config(args: argparse.Namespace) -> int:
-    """handle the config command to display configuration documentation.
+    """
+    meadoc config: print where configuration is read from, or an example of it
 
     arguments:
         `args: argparse.Namespace`
@@ -543,67 +590,74 @@ def cmd_config(args: argparse.Namespace) -> int:
         print(config.to_example_toml("meadoc"))
     else:
         # print general config documentation
-        print("""meadow configuration
-
-configuration is loaded from (in order of precedence):
-  1. .meadoc.toml
-  2. meadoc.toml
-  3. pyproject.toml (use [tool.meadoc] section)
-
-run 'meadoc config pyproject.toml' or 'meadoc config meadoc.toml' to see
-example configuration for each file type.
-""")
+        print(
+            "\n".join(
+                [
+                    "meadoc reads its configuration from the project root: the nearest",
+                    "directory, at or above the current one, with any of these in it.",
+                    "the first one there is used:",
+                    "",
+                    "  1. .meadoc.toml",
+                    "  2. meadoc.toml",
+                    "  3. pyproject.toml, using [tool.meadoc]",
+                    "",
+                    "the [meadoc.format] keys fall back to ruff's own settings.",
+                    "",
+                    "run 'meadoc config meadoc.toml' or 'meadoc config pyproject.toml'",
+                    "for an example configuration with every key",
+                ]
+            )
+        )
 
     return 0
 
 
 def cmd_about(_args: argparse.Namespace) -> int:
-    """handle the about command to display format documentation.
+    """
+    meadoc about: print the documentation for the format
 
-    reads and displays the README.md from the bundled package or repository.
+    that's the first half of meadow's README, bundled with the package
 
     arguments:
         `_args: argparse.Namespace`
-            parsed command-line arguments (unused)
+            parsed command-line arguments, unused
 
     returns: `int`
-        exit code (0 for success)
+        exit code, always 0
     """
-    # try to find README.md in various locations
+
     readme_paths = [
-        # bundled with package (wheel)
-        Path(__file__).parent / "README.md",
-        # development mode (repo root)
-        Path(__file__).parent.parent.parent / "README.md",
-        # current working directory
-        Path.cwd() / "README.md",
+        # bundled with the package
+        Path(__file__).parent.joinpath("README.md"),
+        # running from the repository
+        Path(__file__).parent.parent.parent.joinpath("README.md"),
     ]
 
-    readme_content: str | None = None
     for readme_path in readme_paths:
-        if readme_path.exists():
-            try:
-                readme_content = readme_path.read_text(encoding="utf-8")
-                break
-            except (OSError, UnicodeDecodeError):
-                continue
+        try:
+            readme = readme_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
 
-    if readme_content:
-        print(readme_content)
-    else:
-        # fallback: print basic info
-        print("""the meadow Docstring Format
+        # the second half is about meadoc itself
+        print(readme.split(ABOUT_CUT, 1)[0].rstrip())
+        return 0
 
-a plaintext-first alternative documentation string style for Python
-
-see the full documentation at: https://github.com/markjoshwel/meadow
-""")
-
+    print(
+        "\n\n".join(
+            [
+                "the meadow Docstring Format",
+                "a plaintext-first docstring format for python",
+                "see https://github.com/markjoshwel/meadow for its documentation",
+            ]
+        )
+    )
     return 0
 
 
 def main(args: list[str] | None = None) -> int:
-    """main entry point for the meadoc cli.
+    """
+    meadow's entry point
 
     arguments:
         `args: list[str] | None = None`

@@ -294,14 +294,14 @@ wheels = [
 
 [[package]]
 name = "libsightseeing"
-version = "2026.5.15"
+version = "2026.12.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pathspec" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/81/85/027930d22d436b43decf9ebc1889d9f015276f72a02a041d8885235bd6cd/libsightseeing-2026.5.15.tar.gz", hash = "sha256:c4d259bd2d24683503c6bc5b58e1dfe5fa86440788746e2218dd29efd0e48178", size = 11105, upload-time = "2026-05-15T05:55:39.102Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/94/2c/4b6f942643302665078b4448c2c9cb8604397ee13c562c671eebd5f3a2f2/libsightseeing-2026.12.8.tar.gz", hash = "sha256:3f1fef74f862e4098b8560906ffe937560aa08222b502b7b418f3159aaad41b8", size = 16429, upload-time = "2026-12-08T09:44:25.727Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/50/dd/bbe8c27dbd04f99a97817adbd591be6e96277e73d1fcaddeec8c66217c06/libsightseeing-2026.5.15-py3-none-any.whl", hash = "sha256:3b52b744e7db617e316359306604bdee8c030260eee64de2d448c466f073018f", size = 10567, upload-time = "2026-05-15T05:55:37.73Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/39/c8c020984732a0b69936d87fb07edcd3792446acb07f0cc3aac3002113dd/libsightseeing-2026.12.8-py3-none-any.whl", hash = "sha256:b29e95e817e462c798dfdb08c879514775df990b29728e76ab7efc31992450f5", size = 7089, upload-time = "2026-12-08T09:44:24.863Z" },
 ]
 
 [[package]]
@@ -331,7 +331,7 @@ wheels = [
 
 [[package]]
 name = "meadoc"
-version = "2026.5.15"
+version = "2026.12.8"
 source = { editable = "." }
 dependencies = [
     { name = "libsightseeing" },
@@ -353,7 +353,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "libsightseeing", specifier = ">=0.2.0" },
+    { name = "libsightseeing", specifier = ">=2026.12.8" },
     { name = "tomlkit", specifier = ">=0.14.0" },
     { name = "typing-extensions", specifier = ">=4.15.0" },
 ]

@@ -1,12 +1,8 @@
-"""error codes and diagnostic classes for meadow.
+"""
+meadow's error codes, diagnostics and exceptions
 
 with all my heart, 2025-2026, mark joshwel <mark@joshwel.co>
-SPDX-License-Identifier: Unlicense OR 0BSD
-
-this module defines all error codes, their descriptions, and diagnostic
-classes used throughout the meadow codebase for reporting docstring issues.
-
-all errors inherit from `MeadowError` for consistent handling.
+SPDX-License-Identifier: 0BSD
 """
 
 from __future__ import annotations
@@ -18,7 +14,7 @@ from typing import TYPE_CHECKING
 from typing_extensions import override
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
 
 # constants
@@ -26,24 +22,14 @@ ERROR_PREFIX: str = "MDW"
 
 
 class MeadowError(Exception):
-    """base exception for all meadow errors.
-
-    all meadow-specific exceptions inherit from this class, allowing callers
-    to catch all meadow errors with a single except clause.
+    """
+    base class of meadow's exceptions, so one except clause catches them all
 
     attributes:
         `message: str`
-            human-readable error description
+            what went wrong
         `location: Location | None`
-            where the error occurred (file, line, column)
-
-    examples:
-        ```python
-        try:
-            result = process_file(path)
-        except MeadowError as exc:
-            print(f"Error at {exc.location}: {exc.message}")
-        ```
+            where it went wrong, if anywhere in particular
     """
 
     message: str
@@ -66,70 +52,32 @@ class MeadowError(Exception):
 
 
 class ConfigError(MeadowError):
-    """exception raised for errors in configuration loading or validation.
-
-    examples:
-        ```python
-        raise ConfigError(
-            message="invalid configuration value",
-            location=Location(line=1, column=0, file="meadoc.toml")
-        )
-        ```
-    """
+    """a configuration file that can't be read or parsed"""
 
 
 class ParseError(MeadowError):
-    """exception raised for errors parsing a docstring.
-
-    examples:
-        ```python
-        raise ParseError(
-            message="malformed MDF docstring",
-            location=Location(line=10, column=4, file="example.py")
-        )
-        ```
-    """
+    """a docstring that can't be parsed"""
 
 
 class ValidationError(MeadowError):
-    """exception raised for errors validating a docstring against code.
-
-    examples:
-        ```python
-        raise ValidationError(
-            message="docstring does not match function signature",
-            location=Location(line=20, column=0, file="example.py")
-        )
-        ```
-    """
+    """a docstring that can't be checked against its code"""
 
 
 class GenerationError(MeadowError):
-    """exception raised for errors generating or writing a docstring.
-
-    examples:
-        ```python
-        raise GenerationError(
-            message="failed to write docstring to file",
-            location=Location(line=1, column=0, file="example.py")
-        )
-        ```
-    """
+    """a docstring that can't be generated or written"""
 
 
 class ErrorSeverity(Enum):
-    """severity levels for diagnostics.
-
-    this enum defines the severity levels for all meadow diagnostics.
-    each severity level indicates how critical an issue is.
+    """
+    how serious a diagnostic is
 
     attributes:
         `ERROR: ErrorSeverity`
-            critical issue that prevents processing
+            a malformed docstring, or a file that couldn't be read
         `WARNING: ErrorSeverity`
-            non-critical issue, processing can continue
+            a missing or outdated docstring
         `INFO: ErrorSeverity`
-            informational message only
+            for anything only worth mentioning
     """
 
     ERROR = auto()
@@ -138,24 +86,16 @@ class ErrorSeverity(Enum):
 
 
 class ErrorCode(Enum):
-    """error codes for meadow diagnostics.
+    """
+    meadow's error codes, each valued as its code, like "MDW100"
 
-    codes are organised by category:
-    - MDW1xx: missing docstring issues
-    - MDW2xx: malformed docstring issues
-    - MDW3xx: outdated docstring issues
+    MDW1xx is for missing docstrings, MDW2xx for malformed ones, and MDW3xx
+    for outdated ones. each code also has a severity, a description, and a
+    camelCase name (its `slug`)
 
-    each code has an associated severity and description.
-
-    attributes:
-        `value: str`
-            the code string (e.g., "MDW100")
-
-    properties:
-        `severity: ErrorSeverity`
-            the severity level for this code
-        `description: str`
-            human-readable description of the error
+    codes marked unused are never reported, as nothing in the format can cause
+    them. they're kept so no code's number changes, and so ignoring one is
+    still valid
     """
 
     # MDW1xx: missing docstring issues
@@ -166,11 +106,11 @@ class ErrorCode(Enum):
     # MDW2xx: malformed docstring issues
     MALFORMED_MDF_DOCSTRING = "MDW200"
     MISSING_PREAMBLE = "MDW201"
-    INVALID_CLASS_DECLARATION = "MDW202"
+    INVALID_CLASS_DECLARATION = "MDW202"  # unused: no section lists classes
     INVALID_CLASS_ATTRIBUTE_DECLARATION = "MDW203"
     INVALID_FUNCTION_DECLARATION = "MDW204"
     INVALID_FUNCTION_ARGUMENT_DECLARATION = "MDW205"
-    INVALID_VARIABLE_DECLARATION = "MDW206"
+    INVALID_VARIABLE_DECLARATION = "MDW206"  # unused: no section lists module variables
     INVALID_RETURN_TYPE_ANNOTATION = "MDW207"
     UNKNOWN_RAISES_CLASS = "MDW208"
     MISSING_BACKTICKS = "MDW209"
@@ -180,50 +120,111 @@ class ErrorCode(Enum):
     SECTIONS_OUT_OF_ORDER = "MDW213"
     MULTI_LINE_SUMMARY_FIRST_LINE = "MDW214"
     MULTI_LINE_SUMMARY_SECOND_LINE = "MDW215"
-    INCOMPLETE_MDF_DOCSTRING = "MDW216"
-    DUPLICATE_CLASS_DECLARATION = "MDW217"
+    INCOMPLETE_MDF_DOCSTRING = "MDW216"  # unused: reported as MDW323 or MDW325
+    DUPLICATE_CLASS_DECLARATION = "MDW217"  # unused: no section lists classes
     DUPLICATE_CLASS_ATTRIBUTE_DECLARATION = "MDW218"
     DUPLICATE_FUNCTION_DECLARATION = "MDW219"
     DUPLICATE_FUNCTION_ARGUMENT_DECLARATION = "MDW220"
-    DUPLICATE_VARIABLE_DECLARATION = "MDW221"
+    DUPLICATE_VARIABLE_DECLARATION = "MDW221"  # unused: no section lists module variables
     DUPLICATE_RETURN_TYPE_ANNOTATION = "MDW222"
     DUPLICATE_RAISES_CLASS = "MDW223"
 
     # MDW3xx: outdated docstring issues
     OUTDATED_MDF_DOCSTRING = "MDW300"
-    OUTDATED_CLASS_DECLARATION = "MDW301"
+    OUTDATED_CLASS_DECLARATION = "MDW301"  # unused: no section lists classes
     OUTDATED_CLASS_ATTRIBUTE_DECLARATION = "MDW302"
-    OUTDATED_FUNCTION_DECLARATION = "MDW303"
+    OUTDATED_FUNCTION_DECLARATION = "MDW303"  # unused: listed signatures may be shortened
     OUTDATED_FUNCTION_ARGUMENT_DECLARATION = "MDW304"
-    OUTDATED_VARIABLE_DECLARATION = "MDW306"
+    OUTDATED_VARIABLE_DECLARATION = "MDW306"  # unused: no section lists module variables
     OUTDATED_RETURN_TYPE_ANNOTATION = "MDW305"
-    OUTDATED_RAISES_CLASS = "MDW307"
-    EXTRA_CLASS_DECLARATION = "MDW308"
+    OUTDATED_RAISES_CLASS = "MDW307"  # unused: raises entries have no type to go out of date
+    EXTRA_CLASS_DECLARATION = "MDW308"  # unused: no section lists classes
     EXTRA_CLASS_ATTRIBUTE_DECLARATION = "MDW309"
     EXTRA_FUNCTION_DECLARATION = "MDW310"
     EXTRA_FUNCTION_ARGUMENT_DECLARATION = "MDW311"
-    EXTRA_VARIABLE_DECLARATION = "MDW312"
+    EXTRA_VARIABLE_DECLARATION = "MDW312"  # unused: no section lists module variables
     EXTRA_RETURN_TYPE_ANNOTATION = "MDW313"
-    EXTRA_RAISES_CLASS = "MDW314"
-    MISSING_CLASS_DECLARATION = "MDW315"
+    EXTRA_RAISES_CLASS = "MDW314"  # unused: an exception can come from anything called
+    MISSING_CLASS_DECLARATION = "MDW315"  # unused: no section lists classes
     MISSING_CLASS_ATTRIBUTE_DECLARATION = "MDW316"
     MISSING_FUNCTION_DECLARATION = "MDW317"
     MISSING_FUNCTION_ARGUMENT_DECLARATION = "MDW318"
-    MISSING_VARIABLE_DECLARATION = "MDW319"
-    MISSING_RETURN_TYPE_ANNOTATION = "MDW320"
-    MISSING_RAISES_CLASS = "MDW321"
-    MISSING_PREAMBLE_SECTION = "MDW322"
+    MISSING_VARIABLE_DECLARATION = "MDW319"  # unused: no section lists module variables
+    MISSING_RETURN_TYPE_ANNOTATION = "MDW320"  # unused: reported as MDW209 or MDW207
+    MISSING_RAISES_CLASS = "MDW321"  # unused: raises is optional
+    MISSING_PREAMBLE_SECTION = "MDW322"  # unused: reported as MDW201
     MISSING_INCOMING_SECTION = "MDW323"
-    MISSING_OUTGOING_SECTION = "MDW324"
+    MISSING_OUTGOING_SECTION = "MDW324"  # unused: outgoing sections are optional
     MISSING_RETURNS_SECTION = "MDW325"
-    MISSING_RAISES_SECTION = "MDW326"
+    MISSING_RAISES_SECTION = "MDW326"  # unused: raises is optional
+
+    @property
+    def slug(self) -> str:
+        """
+        the camelCase name of this code, as listed in the README
+
+        returns: `str`
+            e.g. "missingDocstring" for MDW100
+        """
+        first, *rest = self.name.lower().split("_")
+        return first + "".join(part.capitalize() for part in rest)
+
+    def covers(self, other: ErrorCode) -> bool:
+        """
+        whether ignoring this code also ignores another
+
+        a category code (one ending in "00", like MDW300) covers every code in
+        its category
+
+        arguments:
+            `other: ErrorCode`
+                the code to check
+
+        returns: `bool`
+            true if `other` is this code or falls under it
+        """
+        if self is other:
+            return True
+        return self.value.endswith("00") and other.value[:4] == self.value[:4]
+
+    @staticmethod
+    def resolve(tokens: Iterable[str]) -> tuple[set[ErrorCode], list[str]]:
+        """
+        resolve codes or names like "MDW311" or "missingDocstring" to error codes
+
+        arguments:
+            `tokens: Iterable[str]`
+                codes or camelCase names, matched case-insensitively
+
+        returns: `tuple[set[ErrorCode], list[str]]`
+            the resolved codes, and any tokens that matched nothing
+        """
+        lookup: dict[str, ErrorCode] = {}
+        for code in ErrorCode:
+            lookup[code.value.lower()] = code
+            lookup[code.slug.lower()] = code
+
+        codes: set[ErrorCode] = set()
+        unknown: list[str] = []
+        for token in tokens:
+            token = token.strip()
+            if not token:
+                continue
+            found = lookup.get(token.lower())
+            if found is None:
+                unknown.append(token)
+            else:
+                codes.add(found)
+
+        return codes, unknown
 
     @property
     def severity(self) -> ErrorSeverity:
-        """get the severity level for this error code.
+        """
+        how serious this code is, going by its category
 
         returns: `ErrorSeverity`
-            the severity based on code category
+            warnings for MDW1xx and MDW3xx, errors for MDW2xx
         """
         code_num = int(self.value[3:])
 
@@ -243,10 +244,11 @@ class ErrorCode(Enum):
 
     @property
     def description(self) -> str:
-        """get the human-readable description for this error code.
+        """
+        a short description of this code
 
         returns: `str`
-            description of what this error means
+            the description, or "unknown error" if it has none
         """
         descriptions: dict[ErrorCode, str] = {
             ErrorCode.MISSING_DOCSTRING: "missing docstring",
@@ -335,22 +337,20 @@ class ErrorCode(Enum):
 
 @dataclass(frozen=True, slots=True)
 class Location:
-    """location in a source file.
-
-    used to pinpoint exactly where an error or diagnostic occurred.
+    """
+    a place in a source file
 
     attributes:
         `line: int`
-            line number (1-indexed)
+            line number, from 1
         `column: int`
-            column number (0-indexed)
-        `file: str | None`
-            path to the source file, or None if not applicable
+            column number, from 0
+        `file: str | None = None`
+            path to the file, if there is one
 
-    examples:
+    usage:
         ```python
-        loc = Location(line=42, column=5, file="src/main.py")
-        print(loc)  # "src/main.py:42:5"
+        print(Location(line=42, column=5, file="src/main.py"))  # src/main.py:42:5
         ```
     """
 
@@ -360,11 +360,11 @@ class Location:
 
     @override
     def __str__(self) -> str:
-        """format location as a human-readable string.
+        """
+        the location as "file:line:column", or "line X, column Y" without a file
 
         returns: `str`
-            formatted as "file:line:column" if file is set,
-            otherwise "line X, column Y"
+            the formatted location
         """
         if self.file:
             return f"{self.file}:{self.line}:{self.column}"
@@ -373,32 +373,25 @@ class Location:
 
 @dataclass(frozen=True, slots=True)
 class Diagnostic:
-    """a single diagnostic message.
-
-    represents one issue found during parsing or validation, with
-    location information and severity level.
+    """
+    one issue found in a docstring
 
     attributes:
         `code: ErrorCode`
-            the error code for this diagnostic
+            what kind of issue it is
         `message: str`
-            human-readable description
+            what's wrong, specifically
         `line: int`
-            line number where the issue occurred
+            line it was found on
         `column: int`
-            column number where the issue occurred
+            column it was found at
         `severity: ErrorSeverity`
-            severity level (auto-derived from code if not specified)
+            taken from the code
 
-    examples:
+    usage:
         ```python
-        diag = Diagnostic(
-            code=ErrorCode.MISSING_PREAMBLE,
-            message="docstring missing preamble",
-            line=10,
-            column=0,
-        )
-        print(diag)  # "MDW201: docstring missing preamble (line 10, col 0)"
+        diagnostic = Diagnostic(ErrorCode.MISSING_PREAMBLE, "missing preamble", 10, 0)
+        print(diagnostic)  # MDW201: missing preamble (line 10, col 0)
         ```
     """
 
@@ -413,52 +406,45 @@ class Diagnostic:
 
     @override
     def __str__(self) -> str:
-        """format diagnostic as a human-readable string.
+        """
+        the diagnostic as "CODE: message (line X, col Y)"
 
         returns: `str`
-            formatted as "CODE: message (line X, col Y)"
+            the formatted diagnostic
         """
         return f"{self.code.value}: {self.message} (line {self.line}, col {self.column})"
 
 
 class DiagnosticCollection:
-    """collection of diagnostics for a file or project.
-
-    aggregates multiple diagnostics and provides filtering by severity
-    and iteration support.
+    """
+    the diagnostics found in a file, or across several
 
     attributes:
         `diagnostics: list[Diagnostic]`
-            the list of collected diagnostics
+            the diagnostics, in the order they were added
 
-    examples:
+    usage:
         ```python
-        coll = DiagnosticCollection()
-        coll.add_error(ErrorCode.MISSING_DOCSTRING, "no docstring", line=1)
+        diagnostics = DiagnosticCollection()
+        diagnostics.add_error(ErrorCode.MISSING_DOCSTRING, "no docstring", line=1)
 
-        if coll.has_errors():
-            for diag in coll.get_by_severity(ErrorSeverity.ERROR):
-                print(diag)
+        if diagnostics.has_warnings():
+            for diagnostic in diagnostics.get_by_severity(ErrorSeverity.WARNING):
+                print(diagnostic)
         ```
     """
 
     def __init__(self) -> None:
-        """initialise an empty diagnostic collection.
-
-        returns: `none`
-            no return value
-        """
+        """an empty collection"""
         self.diagnostics: list[Diagnostic] = []
 
     def add(self, diagnostic: Diagnostic) -> None:
-        """add a diagnostic to the collection.
+        """
+        add a diagnostic
 
         arguments:
             `diagnostic: Diagnostic`
                 the diagnostic to add
-
-        returns: `none`
-            no return value
         """
         self.diagnostics.append(diagnostic)
 
@@ -469,66 +455,66 @@ class DiagnosticCollection:
         line: int,
         column: int = 0,
     ) -> None:
-        """convenience method to add an error diagnostic.
+        """
+        add a diagnostic made from its parts
 
         arguments:
             `code: ErrorCode`
-                the error code
+                what kind of issue it is
             `message: str`
-                human-readable description
+                what's wrong, specifically
             `line: int`
-                line number
+                line it was found on
             `column: int = 0`
-                column number (defaults to 0)
-
-        returns: `none`
-            no return value
+                column it was found at
         """
         self.add(Diagnostic(code, message, line, column))
 
     def has_errors(self) -> bool:
-        """check if there are any error-level diagnostics.
+        """
+        whether any diagnostic is an error
 
         returns: `bool`
-            True if any diagnostic has ERROR severity
+            true if any diagnostic has ERROR severity
         """
         return any(d.severity == ErrorSeverity.ERROR for d in self.diagnostics)
 
     def has_warnings(self) -> bool:
-        """check if there are any warning-level diagnostics.
+        """
+        whether any diagnostic is a warning
 
         returns: `bool`
-            True if any diagnostic has WARNING severity
+            true if any diagnostic has WARNING severity
         """
         return any(d.severity == ErrorSeverity.WARNING for d in self.diagnostics)
 
     def get_by_severity(self, severity: ErrorSeverity) -> list[Diagnostic]:
-        """get all diagnostics of a specific severity.
+        """
+        the diagnostics of one severity
 
         arguments:
             `severity: ErrorSeverity`
-                the severity level to filter by
+                the severity to keep
 
         returns: `list[Diagnostic]`
-            all diagnostics with the specified severity
+            the diagnostics with that severity
         """
         return [d for d in self.diagnostics if d.severity == severity]
 
     def __len__(self) -> int:
-        """return the number of diagnostics in the collection.
+        """
+        how many diagnostics there are
 
         returns: `int`
-            count of diagnostics
+            the number of diagnostics
         """
         return len(self.diagnostics)
 
     def __iter__(self) -> Iterator[Diagnostic]:
-        """iterate over all diagnostics in the collection.
+        """
+        the diagnostics, in the order they were added
 
-        yields: `Diagnostic`
-            each diagnostic in the collection
-
-        returns: `none`
-            no return value
+        returns: `Iterator[Diagnostic]`
+            an iterator over the diagnostics
         """
         return iter(self.diagnostics)

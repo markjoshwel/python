@@ -1,7 +1,8 @@
-"""tests for meadow errors module
+"""
+tests for error codes and diagnostics
 
 with all my heart, 2024-2025, mark joshwel <mark@joshwel.co>
-SPDX-License-Identifier: Unlicense OR 0BSD
+SPDX-License-Identifier: 0BSD
 """
 
 from meadoc.errors import (
@@ -13,37 +14,28 @@ from meadoc.errors import (
 
 
 class TestErrorCodes:
-    """test suite for error codes"""
-
     def test_all_error_codes_have_severity(self) -> None:
-        """Test that all error codes have a severity property"""
         for code in ErrorCode:
             severity = code.severity
             assert isinstance(severity, ErrorSeverity)
 
     def test_all_error_codes_have_description(self) -> None:
-        """Test that all error codes have a description property"""
         for code in ErrorCode:
             desc = code.description
             assert isinstance(desc, str)
             assert len(desc) > 0
 
     def test_missing_docstring_is_warning(self) -> None:
-        """Test that missing docstring is a warning"""
         severity = ErrorCode.MISSING_DOCSTRING.severity
         assert severity == ErrorSeverity.WARNING
 
     def test_malformed_docstring_is_error(self) -> None:
-        """Test that malformed docstring is an error"""
         severity = ErrorCode.MALFORMED_MDF_DOCSTRING.severity
         assert severity == ErrorSeverity.ERROR
 
 
 class TestDiagnostic:
-    """test suite for Diagnostic class"""
-
     def test_diagnostic_creation(self) -> None:
-        """Test creating a diagnostic"""
         diag = Diagnostic(
             code=ErrorCode.MISSING_DOCSTRING,
             message="test message",
@@ -58,7 +50,6 @@ class TestDiagnostic:
         assert diag.severity == ErrorSeverity.WARNING
 
     def test_diagnostic_string_representation(self) -> None:
-        """Test diagnostic string representation"""
         diag = Diagnostic(
             code=ErrorCode.MISSING_PREAMBLE,
             message="missing preamble",
@@ -73,17 +64,13 @@ class TestDiagnostic:
 
 
 class TestDiagnosticCollection:
-    """test suite for DiagnosticCollection"""
-
     def test_empty_collection(self) -> None:
-        """Test empty diagnostic collection"""
         coll = DiagnosticCollection()
         assert len(coll) == 0
         assert not coll.has_errors()
         assert not coll.has_warnings()
 
     def test_add_diagnostic(self) -> None:
-        """Test adding diagnostics"""
         coll = DiagnosticCollection()
         diag = Diagnostic(
             code=ErrorCode.MISSING_DOCSTRING,
@@ -96,7 +83,6 @@ class TestDiagnosticCollection:
         assert len(coll) == 1
 
     def test_add_error_convenience(self) -> None:
-        """Test add_error convenience method"""
         coll = DiagnosticCollection()
         coll.add_error(
             ErrorCode.MALFORMED_MDF_DOCSTRING,
@@ -109,7 +95,6 @@ class TestDiagnosticCollection:
         assert coll.has_errors()
 
     def test_filter_by_severity(self) -> None:
-        """Test filtering diagnostics by severity"""
         coll = DiagnosticCollection()
 
         # add warning
@@ -141,7 +126,6 @@ class TestDiagnosticCollection:
         assert warnings[0].code == ErrorCode.MISSING_DOCSTRING
 
     def test_iteration(self) -> None:
-        """Test iterating over diagnostics"""
         coll = DiagnosticCollection()
         coll.add_error(ErrorCode.MISSING_DOCSTRING, "test1", 1)
         coll.add_error(ErrorCode.MISSING_PREAMBLE, "test2", 2)

@@ -1,6 +1,8 @@
-"""tests for meadow parser
+"""
+tests for parsing MDF docstrings
+
 with all my heart, 2024-2025, mark joshwel <mark@joshwel.co>
-SPDX-License-Identifier: Unlicense OR 0BSD
+SPDX-License-Identifier: 0BSD
 """
 
 
@@ -13,10 +15,7 @@ from meadoc.parser import (
 
 
 class TestMDFParser:
-    """test suite for MDF parser"""
-
     def test_parse_empty_docstring(self) -> None:
-        """Test parsing empty docstring"""
         result = parse_docstring("")
         assert result.preamble == ""
         assert result.body == []
@@ -24,13 +23,11 @@ class TestMDFParser:
         assert not result.is_mdf
 
     def test_parse_simple_preamble(self) -> None:
-        """Test parsing simple preamble"""
         result = parse_docstring("a simple function")
         assert result.preamble == "a simple function"
         assert not result.is_mdf
 
     def test_parse_preamble_with_body(self) -> None:
-        """Test parsing preamble with body text"""
         docstring = """a simple function
 
 this is a longer description
@@ -41,7 +38,6 @@ that spans multiple lines
         assert len(result.body) > 0
 
     def test_parse_with_attributes(self) -> None:
-        """Test parsing class with attributes"""
         docstring = """a simple class
 
 attributes:
@@ -72,7 +68,6 @@ attributes:
         assert attr2.default_value == "0"
 
     def test_parse_with_arguments(self) -> None:
-        """Test parsing function with arguments"""
         docstring = """a simple function
 
 arguments:
@@ -89,7 +84,6 @@ arguments:
         assert len(args_section.items) == 2
 
     def test_parse_with_returns(self) -> None:
-        """Test parsing function with return type"""
         docstring = """a simple function
 
 returns: `bool`
@@ -103,7 +97,6 @@ returns: `bool`
         assert len(returns_section.items) == 1
 
     def test_parse_with_raises(self) -> None:
-        """Test parsing function with raises"""
         docstring = """a simple function
 
 raises:
@@ -120,7 +113,6 @@ raises:
         assert len(raises_section.items) == 2
 
     def test_parse_with_methods(self) -> None:
-        """Test parsing class with methods"""
         docstring = """a simple class
 
 methods:
@@ -137,7 +129,6 @@ methods:
         assert len(methods_section.items) == 2
 
     def test_detects_other_format_sphinx(self) -> None:
-        """Test detection of sphinx-style docstrings"""
         docstring = """a simple function
 
 :param x: the x parameter
@@ -151,7 +142,6 @@ methods:
         )
 
     def test_detects_other_format_google(self) -> None:
-        """Test detection of google-style docstrings"""
         docstring = """a simple function
 
 Args:
@@ -168,7 +158,6 @@ Returns:
         )
 
     def test_missing_preamble_error(self) -> None:
-        """Test error when preamble is missing"""
         docstring = """
 
 arguments:
@@ -183,17 +172,13 @@ arguments:
 
 
 class TestParseDocstringFunction:
-    """test the parse_docstring convenience function"""
-
     def test_basic_usage(self) -> None:
-        """Test basic usage of parse_docstring"""
         result = parse_docstring(
             "test preamble", file_path="test.py", line_offset=10
         )
         assert result.preamble == "test preamble"
 
     def test_with_complex_docstring(self) -> None:
-        """Test parsing complex docstring"""
         docstring = '''"""a complex function
 
 does many things in a complex way

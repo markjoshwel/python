@@ -8,7 +8,7 @@ a plaintext-first alternative documentation string style for Python
 class Cake(BaseModel):
     """
     a baker's confectionery, usually baked, a lie
-    
+
     attributes:
         `name: str`
             name of the cake
@@ -19,15 +19,14 @@ class Cake(BaseModel):
         `baking_temperature: int = 4000`
             temperature of the baking process in degrees kelvin
     """
+
     name: str
     ingredients: list[Ingredient]
     baking_duration: int
     baking_temperature: int = 4000
 ```
 
-## the format
-
-why another one? it's really just for me, but I think it's an okay-ish format
+why another one? it's really just for me, but i think it's an okay-ish format
 
 - it's easy and somewhat intuitive to read and write,
   especially because it's just plaintext
@@ -41,197 +40,230 @@ why another one? it's really just for me, but I think it's an okay-ish format
 - okay-ish Visual Studio Code
 - eh on PyCharm
 
-the format is comprised of multiple sections:
+## the format
 
-1. **preamble** \
-    _a mandatory short one line description_
+### at a glance
 
-2. **body** \
-    _an optional longer, potentially multi-line description_
+````python
+def bake(cake: Cake, oven: Oven | None = None) -> Slice:
+    """
+    bakes a cake, and cuts the first slice                  ← preamble
 
-3. **accepted (incoming) signatures** \
-    _"attributes" for classes, "arguments" or "parameters" for functions_
+    the oven is preheated if it isn't already, and          ← body
+    left on afterwards
 
-    general format:
+    arguments:                                              ← incoming
+        `cake: Cake`
+            the cake to bake
+        `oven: Oven | None = None`
+            oven to use, or the kitchen's default one
 
-    ```text
-    {attributes,arguments,parameters}:
-        `<python variable declaration syntax>`
-            <description>
-    ```
+    raises:                                                 ← raises
+        `OvenError`
+            if the oven can't reach the cake's temperature
+        `ValueError`
+            if the cake has no ingredients
 
-4. **exported (outgoing) signatures** \
-    _"functions" for module top-level docstrings, "methods" for class docstrings_
+    returns: `Slice`                                        ← returns
+        the first slice
 
-    general format:
-
-    ```text
-    {functions,methods}:
-        `def function_name()`
-            <description of the function>
-    ```
-
-    example:
-
-    ```python
-    class Example:
-        """blah blah blah
-
-        blah blah blah
-
-        methods:
-            `def greeting_string()`
-                returns a greeting string based on a passed in name
-        """
-
-        def greeting_string(self, name: str) -> str:
-            """
-            returns a greeting string based on a passed in name
-
-            arguments:
-                `name: str`
-                    full name to greet
-
-            returns: `str`
-                built greeting string
-            """
-    ```
-
-5. **returns** and **raises**
-
-    general format, single type:
-
-    ```text
-    {returns,raises}: `<return type annotation>`
-        <description>
-    ```
-
-    general format, multiple types:
-
-    ```text
-    {returns,raises}:
-        `<first possible return type annotation/exception class>`
-            <description>
-        `<second possible return type annotation/exception class>`
-            <description>
-    ```
-
-    examples:
-
-    ```python
-    def certain_unsafe_div(a: int | float, b: int | float) -> float:
-        """
-        divide a by b
-
-        arguments:
-            `a: int | float`
-                numerator
-            `b: int | float`
-                denominator
-
-        raises:
-            `ZeroDivisionError`
-                raised when denominator is 0
-            `OverflowError`
-                raised when the resulting number is too big
-            `FloatingPointError`
-                secret third thing
-
-        returns: `float`
-            the result, a divided by b
-        """
-        return a / b
-
-    def uncertain_unsafe_read(path: Path) -> str:
-        """
-        blah blah helper blah
-
-        arguments:
-            `path: Path`
-                path to read from
-
-        raises: `Exception`
-            god knows what path.read_text might raise
-
-        returns: `str`
-            the read out contents from the path
-        """
-        return path.read_text()
-    ```
-
-6. **usage** \
-    _a markdown triple backtick block with usage examples_
-
-    general format:
-
-    ```markdown
-    usage:
+    usage:                                                  ← usage
         ```python
-        # ...
+        first = bake(Cake(name="lie", ingredients=[], baking_duration=0))
         ```
-    ```
+    """
+````
 
-and are layed out as such:
+### sections
 
-1. start
+| section | also written as | holds | needed when |
+| ------- | --------------- | ----- | ----------- |
+| preamble | | one line on what the thing is or does | always |
+| body | | any text, in as many paragraphs as you like | never |
+| `attributes:` | | a class's attributes | the class has any |
+| `arguments:` | `parameters:` | a function's arguments, or a class's `__init__` arguments | the function takes any |
+| `functions:` | | a module's functions | never, but once there, it lists every public one |
+| `methods:` | | a class's methods | never, but once there, it lists every public one |
+| `raises:` | | exceptions that may be raised | never |
+| `yields:` | | what a generator yields | it's a generator |
+| `returns:` | | what's returned | the return annotation isn't `None` |
+| `usage:` | `example[s]:` | a fenced code block of examples | never |
 
-    | section              | required |
-    | -------------------- | -------- |
-    | 1. `preamble`        | 🟢 yes   |
-    | 2. `body` or `usage` | 🔴 no    |
+and how they fit together:
 
-2. details
+```text
+docstring
+├── preamble
+├── body                 before or after the details
+├── details              in this order
+│   ├── incoming         attributes, arguments, parameters
+│   ├── outgoing         functions, methods
+│   ├── raises
+│   ├── yields
+│   └── returns
+└── usage                before or after the details
+```
 
-    | section                             | required      |
-    | ----------------------------------- | ------------- |
-    | 3. `accepted (incoming) signatures` | 🟡 if present |
-    | 4. `exported (outgoing) signatures` | 🟡 if present |
-    | 5. `returns`                        | 🟡 if present |
-    | 6. `raises`                         | 🟡 if present |
+### rules
 
-3. end
+1. a docstring starts with its preamble: one line on what the thing is or does
 
-    | section              | required |
-    | -------------------- | -------- |
-    | 7. `body` or `usage` | 🔴 no    |
+2. a docstring that spans lines has its preamble on the line after the opening
+   quotes, unless you've set
+   [`multi-line-summary-on-line`](#configuration) to 1. a docstring that fits
+   on one line stays on one line
 
-> **frequently questioned answers**
->
-> > why do the `body` and `usage` sections appear multiple times
->
-> because depending on your use case, you may have a postamble after the usage,
-> or if your body is a postamble after the torso and knees section (and other
-> similar use cases depending on reading flow)
->
-> > what about custom text
->
-> any other text will just be parsed as-is as body text, so there's no
-> stopping you from adding an `example:` section (but cross-ide compatibility
-> is finicky, especially with pycharm)
->
-> > how does the parser detect sections
->
-> the parser will only attempt compliance when matching a line with the
-> following pattern:
->
-> ```text
-> {attributes,arguments,parameters,functions,methods,returns,raises,usage}:
-> ```
->
-> > what if a declaration is really long?
->
-> you _could_ split the declaration into multiple lines, all within the same
-> indentation level. but unless your function takes in dozens of arguments,
-> a single-line declaration is preferred due to much wackier differences in
-> lsp popover rendering strategies across different mainstream editors.
->
-> ```text
-> methods:
->     `def woah_many_argument_function(
->         ...
->     ) -> None`
->         blah blah blah blah blah blah
-> ```
+3. a section starts with a header: its name and a colon, at the docstring's own
+   indentation. a line indented further is never a header, and neither is
+   anything inside a code block
+
+4. only raises, yields and returns may have something after the colon, and only
+   a single declaration in backticks: ``returns: `int` ``. so a line of prose
+   like "returns: early if already reset" is reported as missing its backticks
+
+5. under a header, each declaration sits one level in, wrapped in backticks.
+   everything one level further in is its description, even a line that starts
+   with a backtick
+
+6. a declaration may run over several lines as long as its backticks close, but
+   one line is preferred, as editors render multi-line ones in wildly different
+   ways
+
+7. the details go in the order above, so returns is always the last of them.
+   body text and usage may go before or after the details, but not in between
+
+8. a section appears at most once
+
+9. a preamble on its own is a whole docstring when there's nothing to declare,
+   meaning no arguments or attributes, and nothing returned or yielded. it's
+   also enough for a property, and for a small function if you've set
+   [`small-function-lines`](#configuration). but once a docstring has any of
+   the details, it needs all the ones that apply
+
+10. any other text is body text. a header that's close to a section name, like
+    `args:`, `param:` or `throws:`, is reported as misspelled
+
+```python
+def reset() -> None:
+    """forgets everything seen so far"""
+
+
+def add(a: int, b: int) -> int:  # fine bare, with small-function-lines >= 1
+    return a + b
+```
+
+### declarations
+
+what goes in the backticks depends on the section:
+
+- **attributes, arguments and parameters** \
+  a python variable declaration: `` `name: type = default` ``
+
+- **functions and methods** \
+  a `def` with the function's name: `` `def name()` ``.
+  the parameters can be written out or left out
+
+- **raises** \
+  an exception class: `` `ValueError` ``
+
+- **yields and returns** \
+  a type annotation: `` `list[str]` ``.
+  listing more than one means any of them, like a union
+
+and they're checked against the code like so:
+
+- incoming: every argument or attribute has to be declared, and everything
+  declared has to exist
+  - `self` and `cls` aren't declared
+  - `*args` and `**kwargs` are declared with or without their stars
+  - a class's attributes are its annotated class variables, and what's set on
+    `self` in `__init__` or `__post_init__`
+  - plain assignments (constants, enum members), properties, and anything
+    private may be declared, but don't have to be
+  - a class may also have an arguments section for its `__init__`'s
+    arguments, checked the same way, but doesn't need one
+
+- types: a declaration has a type wherever the code has one, and it has to
+  match. types are compared by meaning: `Optional[X]` is `X | None`, union
+  order doesn't matter, and `pathlib.Path` is `Path`
+
+- defaults: a declaration may leave out its default, but one that's written
+  has to match. defaults are compared as python, so `'x'` is `"x"`
+
+- outgoing: only names are compared. everything listed has to exist, and every
+  public function or method has to be listed, apart from properties, dunders,
+  overloads, setters and deleters
+
+- raises: not compared, as an exception can come from anything that's called
+
+- yields and returns: compared with the return annotation. for a generator,
+  yields is compared with what its `Iterator[...]` or `Generator[...]` yields,
+  and documenting the whole iterator under returns instead is fine too
+
+meadoc goes by annotations, so where the code has none, there's nothing to
+compare, and a function without a return annotation needs no returns
+
+### what needs a docstring
+
+every public class, function and method, and every module if you've turned on
+[`module-docstrings`](#configuration)
+
+private names (starting with `_`, and everything in a private class), dunder
+methods like `__init__`, overloads, property setters and deleters, and
+[small functions](#configuration) don't need one. a docstring that's there is
+still checked, though
+
+## frequently questioned answers
+
+> why can body text and usage go before or after the details?
+
+depending on what you're documenting, you may want to explain the details
+before going through them, or give a usage example first and a postamble after.
+whatever reads best
+
+> what about sphinx or google style docstrings?
+
+they're recognised as other formats and reported as such, rather than as
+broken MDF. `meadoc format` leaves them alone
+
+> what about fastapi, which cuts route descriptions at `\f`?
+
+put the `\f` after the preamble and body, and the sections after it. fastapi
+then shows only the text above the cut in its docs, and meadoc reads the `\f` as
+a blank line. pydantic models don't cut at `\f`, so their docstrings show in
+full
+
+```python
+@router.get("/items/{item_id}")
+async def read_item(item_id: int) -> Item:
+    """
+    reads one item
+    \f
+    arguments:
+        `item_id: int`
+            the item's id
+
+    returns: `Item`
+        the item
+    """
+```
+
+> what if a declaration is really long?
+
+you _could_ split it over multiple lines, all within the same indentation
+level. but unless your function takes in dozens of arguments, a single-line
+declaration is preferred, due to much wackier differences in lsp popover
+rendering across mainstream editors
+
+```text
+methods:
+    `def woah_many_argument_function(
+        ...
+    ) -> None`
+        blah blah blah blah blah blah
+```
+
+<!-- meadoc about: end -->
 
 ---
 
@@ -241,520 +273,288 @@ and are layed out as such:
 
 <!-- markdownlint-enable -->
 
-a docstring machine based on typing information for the [meadow Docstring Format](#the-meadow-docstring-format)
+a docstring machine based on typing information for the
+[meadow Docstring Format](#the-meadow-docstring-format)
 
-use [uvx](https://docs.astral.sh/uv/guides/tools/), to quickly try it out.
-
-or use pip install, pipx install, or other package managers to install `meadoc`.
+use [uvx](https://docs.astral.sh/uv/guides/tools/) to quickly try it out, or
+pip install, pipx install, or use any other package manager to install
+`meadoc`
 
 ```text
-$ uvx meadoc
-meadoc: a docstring machine based on typing information
-
-usage:
-  meadoc format [source, ...]      generate or update docstrings in files
-  meadoc check [source, ...]       lint files for docstring issues
-  meadoc generate [source, ...]    generate markdown api references
-  meadoc config                    display docs about configuration
-  meadoc about                     display docs about the meadow Docstring Format
-
-run 'meadoc <command> --help' for more information on a specific command
+uvx meadoc check
 ```
 
-## command line usage
+## commands
+
+```text
+meadoc format [source ...]      add missing docstrings, and fix outdated ones
+meadoc check [source ...]       report docstring issues
+meadoc generate [source ...]    write a markdown api reference
+meadoc config                   print example configuration
+meadoc about                    print the documentation for the format
+```
 
 ### meadoc format
 
-**usage:**
-
 ```text
-meadoc format [source ...]
-              [--fix-malformed]
-              [--custom-todoc-message CUSTOM_TODOC_MESSAGE]
-              [--ignore IGNORE]
+meadoc format [source ...] [--fix-malformed] [--custom-todoc-message MESSAGE]
 ```
+
+adds a docstring wherever one is [needed](#what-needs-a-docstring) and
+missing, with `# TODOC: meadoc` in place of each description for you to write
 
 - `--fix-malformed` \
-    flag to fix any fixable malformed MDF docstrings automatitcally
+  also fix docstrings that are outdated or out of order, by rebuilding them:
+  declarations come from the code, and everything you wrote is kept. a
+  preamble on the wrong line is moved, with nothing else touched
 
-- `--custom-todoc-message CUSTOM_TODOC_MESSAGE` \
-    specify a string to use anything other than `# TODOC: meadoc` when
-    meadoc finds a non-MDF compliant or missing docstring 
+- `--custom-todoc-message MESSAGE` \
+  what to write in place of each description instead
 
-- (see [shared arguments](#shared-arguments) for the format,
-    check and generate subcommands)
+docstrings in other formats, and ones with other malformed syntax, are left
+for you to fix. so is a function on a single line, like `def f(): return 1`,
+as there's nowhere to put one
 
-**example output:**
-
-<!-- markdownlint-disable line-length -->
-```text
-src/meadow/ignore.py: generated 1 new docstring(s), updated 1 docstring(s), skipped 1 malformed docstring(s)
-src/meadow/main.py: updated 3 docstring(s)
-3 generated, 3 updated, 1 skipped
-```
-<!-- markdownlint-enable -->
-
-**behaviour:**
-
-1. [resolve sources](#source-argument-resolution)
-
-2. gather all docstrings, adding a TODOC message is a docstring is missing
-    where there should be one (if it's not private, etc)
-
-3. check all docstrings for MDF compliance and completeness
-
-4. docstrings that resemble the MDF format, but are incorrectly written,
-    or are outdated, are considered malformed. and if `--fix-malformed` was
-    passed, will be fixed
-
-5. docstrings that resemble other mainstream docstring formats will be
-    converted to MDF
-
-6. docstrings that are not a known format will be considered preamble and body
-    text, and will be used for generating an MDF docstring
-
-7. a summary of the files and the number of docstrings processed are printed
-    to stdout
-
-8. exits with code 0, else will exit with a code corresponding to the number
-    point of this behaviour list
+prints what was done to each file, and exits with 0
 
 ### meadoc check
-
-**usage:**
 
 ```text
 meadoc check [source ...]
 ```
 
-- (see [shared arguments](#shared-arguments) for the format,
-    check and generate subcommands)
-
-**behaviour:**
-
-1. [resolve sources](#source-argument-resolution)
-
-2. gather all docstrings, noting an issue if a docstring is missing
-    where there should be one (if it's not private, etc)
-
-3. check all docstrings for MDF compliance and completeness
-
-4. docstrings that resemble the MDF format, but are incorrectly written,
-    or are outdated, are considered malformed, and are noted as issues
-
-5. docstrings that resemble other mainstream docstring formats will be noted
-    as issues
-
-6. docstrings that are not a known format, probably plaintext, will be noted
-    as issues
-
-7. a summary of the per-line issues are printed to stderr
-
-8. exits with code 0 if no issues were found, else will exit with 1
+reports every docstring that's missing, malformed or outdated, per line, then
+a summary. exits with 1 if anything was reported (after any
+[ignores](#ignoring-errors)), else 0
 
 ### meadoc generate
 
-**usage:**
-
 ```text
-meadoc generate [source ...] [-o --output FILE]
-              [-H --starting-header N]
-              [--no-toc]
+meadoc generate [source ...] [-O FILE] [-H N] [--no-toc]
 ```
 
-- `-o --output FILE` \
-    specify a file path to output the generated markdown file into;
-    else output to stdout
+writes a markdown api reference from your docstrings to stdout, or to a file.
+docstrings without a preamble, or in other formats, are left out
+
+- `-O --output FILE` \
+  write to a file instead
 
 - `-H --starting-header N` \
-    set the starting header level for the api reference title (default: 2)
-    - `2`: h2="api reference", h3=module, h4=class/function
-    - `3`: h3="api reference", h4=module, h5=class/function
+  header level of the "api reference" title, 1 to 6. modules go one level
+  below it, and classes and functions one level below that. overrides
+  `starting-header-level`
 
 - `--no-toc` \
-    disable table of contents generation (enabled by default)
+  leave out the table of contents. overrides `include-toc`
 
-- (see [shared arguments](#shared-arguments) for the format,
-    check and generate subcommands)
+types from outside your code are linked to their documentation. standard
+library ones are linked already. anything else is added to the
+`external-link-reference` file with an empty url, for you to fill in:
 
-**behaviour:**
-
-1. [resolve sources](#source-argument-resolution)
-
-2. gather meadow-compliant docstrings, skipping non-compliant or malformed
-    docstrings
-
-3. convert into markdown
-
-4. any found non-compliant docstrings are skipped, but counted to be printed
-    as a warning to stderr
-
-5. exits with code 0, else will exit with a code corresponding to the number
-    point of this behaviour list
+```toml
+[meadoc.generate.external-links]
+"pydantic.BaseModel" = "https://docs.pydantic.dev/latest/api/base_model/"
+"tomlkit.TOMLDocument" = ""
+```
 
 ### meadoc config
-
-**usage:**
 
 ```text
 meadoc config [pyproject.toml | meadoc.toml | .meadoc.toml]
 ```
 
-**behaviour:**
-
-1. if no arguments are provided, prints the documentation about
-    [configuration](#configuration) to stdout
-
-2. if "pyproject.toml", "meadoc.toml", or ".meadoc.toml" were provided as a subcommand,
-    print the appropriate example configuration
-
-    - if "pyproject.toml" was provided, the parent toml table is `[tool.meadoc]`
-
-    - if "meadoc.toml" or ".meadoc.toml" was provided, the parent toml table is `[meadoc]`
-
-    - if configuration options were passed in, like `--exclude`, the printed
-      configuration will be updated with the provided values
-
-3. exits with code 0
+prints the example configuration for that file, with every key, its default,
+and what it does. `--include` and `--exclude` fill in those patterns. with no
+file, it says where configuration is read from
 
 ### meadoc about
 
-**usage:**
-
-```text
-meadoc about
-```
-
-**behaviour:**
-
-1. prints the documentation about [the format](#the-format) to stdout
-2. exits with code 0
-
-### source argument resolution
-
-1. if no `source` arguments are provided, meadoc will
-    [recursively search for python files](#directory-traversal-and-file-finding)
-    in the current directory.
-
-2. if `source` arguments were provided, meadoc will then use the provided
-    files. but if any argument is a directory, meadoc will
-    [recursively search for python files](#directory-traversal-and-file-finding)
-    in that directory.
+prints the first half of this README, about the format itself
 
 ### shared arguments
 
-```text
-meadoc {format,check,generate} [--include INCLUDE]
-                               [--exclude EXCLUDE]
-                               [-n, --ignore-no-docstring]
-                               [-o, --ignore-outdated]
-                               [-m, --ignore-malformed]
-                               [-d, --disrespect-gitignore]
-                               [-p, --plumbing]
-```
+format, check and generate all take these:
 
-- `--include INCLUDE` \
-    a glob pattern to include files in the search.
-    replaces default search patterns defined in the config
+- `source` \
+  files or directories to look at. a directory is searched for every python
+  file in it, and with no sources, meadoc looks under the current directory
+  using the `include` patterns
 
-- `--exclude EXCLUDE` \
-    a glob pattern to exclude files from the search
+- `--include PATTERN` \
+  look only at files matching this, instead of the `include` patterns
+
+- `--exclude PATTERN` \
+  also leave out files matching this, on top of the `exclude` patterns
+
+- `--ignore CODES` \
+  comma-separated [error codes or names](#errors) not to report, on top of
+  the `ignore` list. can be given more than once
 
 - `-n --ignore-no-docstring` \
-    don't format, check and warn, or generate docs from files without docstrings \
-    (this option is redundant for the `generate` subcommand)
+  same as `--ignore MDW100`
 
 - `-o --ignore-outdated` \
-    don't format, check and warn, or generate docs from files that are outdated \
-    (this option is redundant for the `generate` subcommand)
+  same as `--ignore MDW300`
 
 - `-m --ignore-malformed` \
-    don't format, check and warn, or generate docs from files that are malformed \
-    (this option is redundant for the `generate` subcommand)
+  same as `--ignore MDW200`
 
 - `-d --disrespect-gitignore` \
-    disable respecting `.gitignore` files when searching for python files
+  don't leave out gitignored files
 
 - `-p --plumbing` \
-    respond in json, for scripting and automation
-
-### directory traversal and file finding
-
-to implement this, i use my shared
-[libsightseeing](https://github.com/markjoshwel/RaiseAttention/tree/main/src/libsoulsearching)
-library.
-
-1. when meadoc doesn't know where to find python files, it will recursively
-    search for python files in the current directory.
-
-    if a directory is provided as one of the `source` arguments, meadoc will
-    recursively search for python files in that directory.
-
-2. if `respect-gitignore` is set to `true` in meadoc's configuration, which
-    it is by default, meadoc will respect `.gitignore` files when searching
-    for python files.
-
-    disabling this on a per-invocation basis is possible by passing
-    `--disrespect-gitignore` or `-d` in the command line.
-
-    this means that meadoc will attempt to find a .gitignore file in the
-    current **and** any parent directories, to respect repository-wide
-    gitignore rules.
-
-    during the recursive search, it will also use the .gitignore files in the
-    traversed directories, respecting more localised gitignore rules.
-
-    if this breaks any workflows, please consider specifying `include` and
-    `exclude` patterns either via command line arguments or configuration
-    files.
+  respond in json, for scripting
 
 ## configuration
 
-> **heads up** \
-> this is readable with `meadoc config`
-
-configuration is loaded from:
+configuration is read from the project root, the nearest directory at or above
+the current one with any of these in it. the first one there is used:
 
 1. `.meadoc.toml`
 2. `meadoc.toml`
-3. `pyproject.toml` (use `[tool.meadoc]` instead of `[meadoc]`)
+3. `pyproject.toml`, using `[tool.meadoc]` in place of `[meadoc]`
+
+| key | default | what it does |
+| --- | ------- | ------------ |
+| `include` | `[]` | patterns of files to look at. empty means every python file |
+| `exclude` | the usual[^exclude] | patterns of files to leave out. setting this replaces the defaults |
+| `respect-gitignore` | `true` | leave out gitignored files |
+| `module-docstrings` | `false` | check and generate module docstrings too |
+| `ignore` | `[]` | [error codes or names](#errors) never to report |
+| `small-function-lines` | `0` | functions whose body is at most this many lines (not counting the docstring, blank lines or comments) may go without a docstring, or have only a preamble. 0 turns this off |
+| `multi-line-summary-on-line` | `2` | where a multi-line docstring's preamble goes: `1` right after the opening quotes, as PEP 257 has it, or `2` on the line after |
+| **`[meadoc.format]`** | | **how `meadoc format` writes docstrings** |
+| `line-ending` | `"auto"` | `"auto"` keeps each file's own, else `"lf"`, `"cr-lf"` or `"native"` |
+| `indent-width` | `4` | spaces per level of indentation within a docstring |
+| `indent-style` | `"space"` | `"space"` or `"tab"` |
+| **`[meadoc.generate]`** | | **how `meadoc generate` writes markdown** |
+| `line-ending` | `"auto"` | `"auto"` follows the file being written over, or uses lf |
+| `indent-width` | `2` | spaces per level of list nesting |
+| `indent-style` | `"space"` | `"space"` or `"tab"` |
+| `starting-header-level` | `2` | header level of the "api reference" title |
+| `include-toc` | `true` | include a table of contents |
+| `external-link-reference` | `"meadoc.toml"` | file to add types from outside your code to |
+| `external-links` | `{}` | a table of type names to documentation urls |
+
+[^exclude]: `.git`, `.venv`, `venv`, `build`, `dist`, `node_modules`,
+    `__pycache__`, `site-packages`, and the caches and directories of other
+    tools. `meadoc config meadoc.toml` prints the whole list
+
+`include` and `exclude` patterns are gitignore-style and relative to the
+project root, and .gitignore files are respected the way git does, through my
+[libsightseeing](https://github.com/markjoshwel/RaiseAttention/tree/main/src/libsightseeing)
+library
+
+the `[meadoc.format]` keys fall back to ruff's own settings when they aren't
+set, so docstrings come out the way ruff would format the code around them.
+meadoc reads `indent-width`, `format.indent-style` and `format.line-ending` from
+the first of `.ruff.toml`, `ruff.toml` or `pyproject.toml`'s `[tool.ruff]` in
+the project root
+
+ruff can also format the code in your usage blocks: set
+`docstring-code-format = true` under `[tool.ruff.format]`
 
 ```toml
-# the default configuration for meadoc, a docstring machine based on typing
-# information for the meadow Docstring Format
-# 
-# all available configuration keys are exposed here with their defaults,
-# alongside comments to explain what they do, and what values they accept
+[tool.meadoc]
+include = ["src/**/*.py", "tests/**/*.py"]
+ignore = ["MDW213"]
+small-function-lines = 3
 
-[meadoc]
-# source file resolution
-# glob patterns to include/exclude/ignore files and directories
-include = [
-    # "src/**/*.py",
-    # "tests/**/*.py",
-]
-exclude = [
-    ".bzr",
-    ".direnv",
-    ".eggs",
-    ".git",
-    ".git-rewrite",
-    ".hg",
-    ".ipynb_checkpoints",
-    ".mypy_cache",
-    ".nox",
-    ".pants.d",
-    ".pyenv",
-    ".pytest_cache",
-    ".pytype",
-    ".ruff_cache",
-    ".svn",
-    ".tox",
-    ".venv",
-    ".vscode",
-    "__pypackages__",
-    "_build",
-    "buck-out",
-    "build",
-    "dist",
-    "node_modules",
-    "site-packages",
-    "venv",
-]
-
-# meadoc will by default respect .gitignores when looking for python files
-# especially when no sources are specified, e.g. running `meadoc check`
-# without arguments in the project root
-respect-gitignore = true
-
-multi-line-summary-on-line = 2
-# options: 1 or 2, change to 1 for strict PEP 257 compliance
-# 
-# multi-line-summary-on-line = 1
-# > """preamble
-# > 
-# > body
-# > """
-# 
-# multi-line-summary-on-line = 2
-# > """
-# > preamble
-# > 
-# > body
-# > """
-
-[meadoc.format]
-# module docstrings usually have more varied styling/writing,
-# so it is disabled by default
-module-docstrings = false
-
-# docstring formatting preferences
-line-length = 79
-line-ending = ""  # empty = autodetect
-indent-width = 4
-indent-style = "space"  # or 'tabs'
-
-# any detected python code blocks can be formatted with a command of your choice
-# skip on a docstring-by-docstring basis with `# meadow: ignore[codeBlockFormat]`
-code-block-format = true
-code-block-format-command = ["ruff", "format", "-"]
-
-[meadoc.generate]
-external-link-reference = "meadoc.toml"
-
-# markdown formatting preferences
-line-length = 79
-line-ending = ""  # empty = autodetect
-indent-width = 4
-indent-style = "space"  # or 'tabs'
-
-# header level configuration
-starting-header-level = 2  # 1-6, sets h2="api reference" by default
-include-toc = true  # set to false to disable table of contents
-
-[meadoc.generate.external-links]
-# external links enable clickable references to third-party and standard
-# library types in generated markdown documentation.
-#
-# workflow:
-# 1. run `meadoc generate` - any types not in the local codebase (stdlib
-#    or third-party like pydantic, tomlkit, etc.) are auto-discovered
-# 2. new types are added to the file specified by `external-link-reference`
-#    with an empty string value
-# 3. manually add the documentation urls for each type
-# 4. subsequent `meadoc generate` runs will create clickable links
-#
-# example:
-# "pathlib.Path" = "https://docs.python.org/3/library/pathlib.html#pathlib.Path"
-# "tomlkit.TOMLDocument" = "https://tomlkit.readthedocs.io/en/latest/api/#tomlkit.TOMLDocument"
-# "pydantic.BaseModel" = "https://docs.pydantic.dev/latest/api/base_model/#pydantic.BaseModel"
-```
-
-### external links workflow
-
-when generating markdown api documentation, meadoc can create clickable links
-to external type documentation.
-
-**how it works:**
-
-1. **auto-discovery**: during `meadoc generate`, all type annotations are scanned
-   - includes standard library types (`pathlib.Path`, `datetime.datetime`, etc.)
-   - includes third-party types (`pydantic.BaseModel`, `tomlkit.TOMLDocument`, etc.)
-
-2. **auto-registration**: new types are added to the external links file
-   (configured via `external-link-reference`, default: `meadoc.toml`)
-
-3. **manual configuration**: edit the file and add documentation urls:
-   ```toml
-   [meadoc.generate.external-links]
-   "pathlib.Path" = "https://docs.python.org/3/library/pathlib.html#pathlib.Path"
-   "pydantic.BaseModel" = "https://docs.pydantic.dev/latest/api/base_model/"
-   ```
-
-4. **link generation**: subsequent runs create clickable links in markdown
-
-**note:** standard library types (e.g., `pathlib.Path`, `datetime.datetime`) are automatically linked to the Python documentation without any configuration required.
-
-**file separation:**
-
-keep handwritten config in `pyproject.toml` and auto-populated external links
-in `meadoc.toml`:
-
-```toml
-# pyproject.toml
 [tool.meadoc.generate]
-external-link-reference = "meadoc.toml"
-starting-header-level = 2
+starting-header-level = 3
 ```
 
-```toml
-# meadoc.toml (auto-populated)
-[meadoc.generate.external-links]
-"pathlib.Path" = ""
-"tomlkit.TOMLDocument" = ""
-# add urls above
+## ignoring errors
+
+there are three ways to not report something:
+
+1. the `ignore` list in the [configuration](#configuration)
+
+2. the [command line](#shared-arguments): `--ignore`, `-n`, `-o` and `-m`
+
+3. a `# meadow: ignore` comment, right after the docstring, or on the
+   `def`/`class` line (which is where it goes when there's no docstring)
+
+   a bare `# meadow: ignore` ignores everything about that function or class.
+   to ignore only some things, name them:
+   `# meadow: ignore[<comma-separated codes or names>]`
+
+```python
+def example(a: int) -> None:
+    """
+    blah
+
+    arguments:
+        `b: int`
+            blah
+    """  # meadow: ignore[MDW311, missingFunctionArgumentDeclaration]
+
+
+def tiny(a: int) -> int:  # meadow: ignore[missingDocstring]
+    return a
 ```
+
+codes and names mean the same thing anywhere. a category code like `MDW300`
+covers its whole category, and names are matched without regard to case
 
 ## errors
 
-you can tune what errors are reported either by:
+### MDW100 missingDocstring
 
-1. using [command line arguments](#command-line-usage)
+| code | name | reported when |
+| ---- | ---- | ------------- |
+| MDW100 | missingDocstring | something that [needs a docstring](#what-needs-a-docstring) has none |
+| MDW101 | notAnMdfDocstring | the docstring is empty |
+| MDW102 | otherFormatDocstring | the docstring is in another format, like sphinx or google |
 
-2. using [configuration files](#configuration)
+### MDW200 malformedMdfDocstring
 
-3. a `# meadow: ignore` comment placed right after the docstring
+| code | name | reported when |
+| ---- | ---- | ------------- |
+| MDW200 | malformedMdfDocstring | a section appears twice, or the file can't be read |
+| MDW201 | missingPreamble | there's no preamble before the sections |
+| MDW203 | invalidClassAttributeDeclaration | an attribute declaration isn't valid python |
+| MDW204 | invalidFunctionDeclaration | a functions or methods entry isn't a `def` |
+| MDW205 | invalidFunctionArgumentDeclaration | an argument declaration isn't valid python |
+| MDW207 | invalidReturnTypeAnnotation | a yields or returns type isn't valid python |
+| MDW208 | unknownRaisesClass | a raises entry isn't a class name |
+| MDW209 | missingBackticks | a declaration, or what follows a header's colon, isn't in backticks |
+| MDW210 | misspelledSectionName | a header is close to a section name, like `args:` |
+| MDW211 | missingSectionColon | a section name is on its own without its colon |
+| MDW212 | invalidIndentation | a description has no declaration above it, or an entry is indented less than the others |
+| MDW213 | sectionsOutOfOrder | the details aren't in [order](#rules) |
+| MDW214 | multiLineSummaryFirstLine | the preamble should be right after the opening quotes |
+| MDW215 | multiLineSummarySecondLine | the preamble should be on the line after the opening quotes |
+| MDW218 | duplicateClassAttributeDeclaration | an attribute is declared twice |
+| MDW219 | duplicateFunctionDeclaration | a function or method is listed twice |
+| MDW220 | duplicateFunctionArgumentDeclaration | an argument is declared twice |
+| MDW222 | duplicateReturnTypeAnnotation | a yields or returns type is listed twice |
+| MDW223 | duplicateRaisesClass | an exception is listed twice |
 
-    for more precise error ignoring:
-    `# meadow: ignore[<comma separated code or name>]`
+### MDW300 outdatedMdfDocstring
 
-    example:
+| code | name | reported when |
+| ---- | ---- | ------------- |
+| MDW302 | outdatedClassAttributeDeclaration | an attribute's type doesn't match the code, or is missing |
+| MDW304 | outdatedFunctionArgumentDeclaration | an argument's type or default doesn't match the code, or its type is missing |
+| MDW305 | outdatedReturnTypeAnnotation | a yields or returns type doesn't match the code |
+| MDW309 | extraClassAttributeDeclaration | a declared attribute doesn't exist |
+| MDW310 | extraFunctionDeclaration | a listed function or method doesn't exist |
+| MDW311 | extraFunctionArgumentDeclaration | a declared argument doesn't exist |
+| MDW313 | extraReturnTypeAnnotation | there's a yields section, but nothing is yielded |
+| MDW316 | missingClassAttributeDeclaration | an attribute isn't declared |
+| MDW317 | missingFunctionDeclaration | a public function or method isn't listed under functions or methods |
+| MDW318 | missingFunctionArgumentDeclaration | an argument isn't declared |
+| MDW323 | missingIncomingSection | there's no attributes or arguments section, but there's something to declare |
+| MDW325 | missingReturnsSection | there's no returns or yields section, but something is returned or yielded |
 
-    ```python
-    def example() -> None:
-        """blah
-        blah
-        blah"""  # meadow: ignore[invalidDocstring]
+the codes not listed here are never reported, as nothing in the format can
+cause them. they're kept so that no code changes its number
 
-### list of errors
+## licence
 
-- `MDW100` missingDocstring \
-  noted when there is no docstring attached to a function, class, or module
-  - `MDW101` notAnMdfDocstring \
-    noted when the docstring is not an MDF docstring at all
-  - `MDW102` otherFormatDocstring \
-    noted when the docstring is a mainstream docstring format
-    (sphinx, google) but not the meadow Docstring Format
+meadow and meadoc are free-as-in-freedom, licenced under the BSD Zero Clause
+License. (SPDX: `0BSD`)
 
-- `MDW200` malformedMdfDocstring
-  - `MDW201` missingPreamble
-  - `MDW202` invalidClassDeclaration
-  - `MDW203` invalidClassAttributeDeclaration
-  - `MDW204` invalidFunctionDeclaration
-  - `MDW205` invalidFunctionArgumentDeclaration
-  - `MDW206` invalidVariableDeclaration
-  - `MDW207` invalidReturnTypeAnnotation
-  - `MDW208` unknownRaisesClass
-  - `MDW209` missingBackticks
-  - `MDW210` misspelledSectionName
-  - `MDW211` missingSectionColon
-  - `MDW212` invalidIndentation
-  - `MDW213` sectionsOutOfOrder
-  - `MDW214` multiLineSummaryFirstLine
-  - `MDW215` multiLineSummarySecondLine
-  - `MDW216` incompleteMdfDocstring
-  - `MDW217` duplicateClassDeclaration
-  - `MDW218` duplicateClassAttributeDeclaration
-  - `MDW219` duplicateFunctionDeclaration
-  - `MDW220` duplicateFunctionArgumentDeclaration
-  - `MDW221` duplicateVariableDeclaration
-  - `MDW222` duplicateReturnTypeAnnotation
-  - `MDW223` duplicateRaisesClass
-
-- `MDW300` outdatedMdfDocstring
-  - `MDW301` outdatedClassDeclaration
-  - `MDW302` outdatedClassAttributeDeclaration
-  - `MDW303` outdatedFunctionDeclaration
-  - `MDW304` outdatedFunctionArgumentDeclaration
-  - `MDW306` outdatedVariableDeclaration
-  - `MDW305` outdatedReturnTypeAnnotation
-  - `MDW307` outdatedRaisesClass
-  - `MDW308` extraClassDeclaration
-  - `MDW309` extraClassAttributeDeclaration
-  - `MDW310` extraFunctionDeclaration
-  - `MDW311` extraFunctionArgumentDeclaration
-  - `MDW312` extraVariableDeclaration
-  - `MDW313` extraReturnTypeAnnotation
-  - `MDW314` extraRaisesClass
-  - `MDW315` missingClassDeclaration
-  - `MDW316` missingClassAttributeDeclaration
-  - `MDW317` missingFunctionDeclaration
-  - `MDW318` missingFunctionArgumentDeclaration
-  - `MDW319` missingVariableDeclaration
-  - `MDW320` missingReturnTypeAnnotation
-  - `MDW321` missingRaisesClass
-  - `MDW322` missingPreambleSection
-  - `MDW323` missingIncomingSection
-  - `MDW324` missingOutgoingSection
-  - `MDW325` missingReturnsSection
-  - `MDW326` missingRaisesSection
+you are free to use the software as you wish, without any restrictions or
+obligations, subject only to the warranty disclaimer in the [licence](LICENSE)

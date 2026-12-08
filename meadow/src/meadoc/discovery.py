@@ -1,13 +1,14 @@
-"""file discovery for meadow using libsightseeing.
+"""
+finding the python files to look at
 
 with all my heart, 2025-2026, mark joshwel <mark@joshwel.co>
-SPDX-License-Identifier: Unlicense OR 0BSD
+SPDX-License-Identifier: 0BSD
 """
 
 from collections.abc import Iterator
 from pathlib import Path
 
-from libsightseeing import SourceResolver
+from libsightseeing import find_files
 
 from .config import Config
 
@@ -17,7 +18,13 @@ def discover_python_files(
     config: Config,
     respect_gitignore: bool = True,
 ) -> Iterator[Path]:
-    """discover python files
+    """
+    the python files to look at
+
+    patterns and .gitignore files are applied from the project root, so they mean
+    the same wherever meadow is run from. with no sources, the current directory
+    is searched using the include patterns. a directory is searched for every
+    python file in it, and a file is always used
 
     arguments:
         `sources: list[Path]`
@@ -28,33 +35,34 @@ def discover_python_files(
             respect gitignore files
 
     yields: `Path`
-        paths to python files
-
-    returns: `Iterator[Path]`
+        resolved paths to python files, sorted
     """
-    if not sources:
-        sources = [Path.cwd()]
-
-    include = config.include or ["**/*.py"]
     respect = respect_gitignore and config.respect_gitignore
-    all_files: set[Path] = set()
+    found: set[Path] = set()
+
+    searches: list[tuple[Path, list[str]]] = []
+    if not sources:
+        searches.append((Path.cwd(), config.include))
 
     for source in sources:
-        if source.is_file() and source.suffix == ".py":
-            all_files.add(source.resolve())
+        if source.is_file():
+            found.add(source.resolve())
         elif source.is_dir():
-            adjusted = [
-                p[len(source.name) + 1 :]
-                if p.startswith(f"{source.name}/")
-                else p
-                for p in include
-            ]
-            resolver = SourceResolver(
-                root=source,
-                include=adjusted,
-                exclude=config.exclude,
-                respect_gitignore=respect,
-            )
-            all_files.update(resolver.resolve())
+            searches.append((source, []))
 
-    yield from sorted(all_files)
+    for directory, include in searches:
+        directory = directory.resolve()
+        root = config.root.resolve()
+        if not directory.is_relative_to(root):
+            root = directory
+
+        for path in find_files(
+            root,
+            include=include or ["*.py"],
+            exclude=config.exclude,
+            respect_gitignore=respect,
+        ):
+            if path.suffix == ".py" and path.is_relative_to(directory):
+                found.add(path)
+
+    yield from sorted(found)

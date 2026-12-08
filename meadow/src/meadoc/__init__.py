@@ -1,7 +1,8 @@
-"""meadow: a docstring machine based on typing information.
+"""
+meadow: a docstring machine based on typing information
 
 with all my heart, 2025-2026, mark joshwel <mark@joshwel.co>
-SPDX-License-Identifier: Unlicense OR 0BSD
+SPDX-License-Identifier: 0BSD
 """
 
 from ._version import __version__

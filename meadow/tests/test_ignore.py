@@ -1,7 +1,8 @@
-"""test the # meadow: ignore comment feature.
+"""
+tests for `# meadow: ignore` comments
 
 with all my heart, 2025-2026, mark joshwel <mark@joshwel.co>
-SPDX-License-Identifier: Unlicense OR 0BSD
+SPDX-License-Identifier: 0BSD
 """
 
 from pathlib import Path
@@ -11,10 +12,7 @@ from meadoc.validator import MDFValidator, analyse_file
 
 
 class TestMeadowIgnore:
-    """test the # meadow: ignore comment feature."""
-
     def test_ignore_single_line_docstring(self) -> None:
-        """test that # meadow: ignore works with single-line docstrings."""
         code = '''
 def example() -> None:
     """a function with non-mdf docstring."""  # meadow: ignore
@@ -43,7 +41,6 @@ def example() -> None:
             path.unlink()
 
     def test_ignore_multi_line_docstring(self) -> None:
-        """test that # meadow: ignore works with multi-line docstrings."""
         code = '''
 def example() -> None:
     """
@@ -74,7 +71,6 @@ def example() -> None:
             path.unlink()
 
     def test_no_ignore_produces_warning(self) -> None:
-        """test that non-MDF docstrings without ignore comment produce warnings."""
         code = '''
 def example() -> None:
     """a function with non-mdf docstring."""
@@ -103,7 +99,6 @@ def example() -> None:
             path.unlink()
 
     def test_ignore_on_next_line(self) -> None:
-        """test that # meadow: ignore works when on the line after docstring."""
         code = '''
 def example() -> None:
     """

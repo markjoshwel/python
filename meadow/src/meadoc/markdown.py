@@ -1,18 +1,21 @@
-"""markdown API documentation generator for meadow.
+"""
+markdown api references from MDF docstrings, for `meadoc generate`
 
 with all my heart, 2025-2026, mark joshwel <mark@joshwel.co>
-SPDX-License-Identifier: Unlicense OR 0BSD
-
-this module generates markdown API reference documentation from MDF docstrings.
+SPDX-License-Identifier: 0BSD
 """
 
 import ast
 import sys
 from contextlib import suppress
 from pathlib import Path
-from typing import NewType
+from typing import NewType, cast
 
 import tomlkit
+from tomlkit import TOMLDocument
+from tomlkit.container import OutOfOrderTableProxy
+from tomlkit.exceptions import TOMLKitError
+from tomlkit.items import Table
 
 from .config import GenerateConfig
 from .parser import (
@@ -162,10 +165,8 @@ STDLIB_MODULES: frozenset[str] = frozenset(
 
 
 class MarkdownGenerator:
-    """generates markdown API documentation from code elements.
-
-    Creates markdown-formatted API reference documentation from
-    meadow-compliant docstrings.
+    """
+    builds a markdown api reference from MDF docstrings
 
     attributes:
         `config: GenerateConfig`
@@ -181,19 +182,18 @@ class MarkdownGenerator:
     config: GenerateConfig
 
     def __init__(self, config: GenerateConfig | None = None) -> None:
-        """initialise the generator
+        """
+        a generator using the generate configuration
 
         arguments:
             `config: GenerateConfig | None = None`
                 generate configuration
-
-        returns: `none`
-            no return value
         """
         self.config = config or GenerateConfig()
 
     def generate_for_file(self, file_path: Path, _base_path: Path | None = None) -> Markdown:
-        """generate markdown documentation for a python file
+        """
+        the markdown for one python file
 
         arguments:
             `file_path: Path`
@@ -238,7 +238,8 @@ class MarkdownGenerator:
         base_path: Path | None = None,
         title: str = "api reference",
     ) -> Markdown:
-        """generate markdown documentation for multiple files
+        """
+        the markdown for several python files, with a title and table of contents
 
         arguments:
             `file_paths: list[Path]`
@@ -287,7 +288,8 @@ class MarkdownGenerator:
         return Markdown("\n".join(lines))
 
     def _get_module_name(self, file_path: Path) -> str:
-        """get module name from file path
+        """
+        a file's dotted module name, relative to the project root
 
         arguments:
             `file_path: Path`
@@ -315,7 +317,8 @@ class MarkdownGenerator:
         return ".".join(parts) if parts else file_path.stem
 
     def _generate_for_element(self, element: CodeElement) -> str:
-        """generate markdown for a single code element
+        """
+        the markdown for one class, function or method
 
         arguments:
             `element: CodeElement`
@@ -332,7 +335,8 @@ class MarkdownGenerator:
         parser = MDFParser()
         parsed = parser.parse(element.docstring, element.line_number)
 
-        if not parsed.is_mdf:
+        # a preamble alone is valid MDF when there is nothing else to say
+        if parsed.is_other_format or not parsed.preamble:
             return ""
 
         lines: list[str] = []
@@ -358,9 +362,9 @@ class MarkdownGenerator:
                 lines.append("")
                 lines.append("- signature:")
                 lines.append("")
-                lines.append("  ```python")
-                lines.append(f"  {sig}")
-                lines.append("  ```")
+                lines.append(f"{self.config.indent()}```python")
+                lines.append(f"{self.config.indent()}{sig}")
+                lines.append(f"{self.config.indent()}```")
 
         # body - filter out empty strings
         body_content = [line for line in parsed.body if line.strip()]
@@ -410,17 +414,6 @@ class MarkdownGenerator:
                 if isinstance(item, FunctionDoc):
                     lines.extend(self._format_function(item))
 
-        # returns
-        returns_section = parsed.get_section(SectionType.RETURNS)
-        if returns_section and returns_section.items:
-            lines.append("")
-            lines.append(self._format_section_header(SectionType.RETURNS))
-            lines.append("")
-
-            for item in returns_section.items:
-                if isinstance(item, ReturnDoc):
-                    lines.extend(self._format_return(item))
-
         # raises
         raises_section = parsed.get_section(SectionType.RAISES)
         if raises_section and raises_section.items:
@@ -432,10 +425,29 @@ class MarkdownGenerator:
                 if isinstance(item, ExceptionDoc):
                     lines.extend(self._format_exception(item))
 
+        # yields, then returns, which is always last
+        for section_type in (SectionType.YIELDS, SectionType.RETURNS):
+            section = parsed.get_section(section_type)
+            if section and section.items:
+                lines.append("")
+                lines.append(self._format_section_header(section_type))
+                lines.append("")
+
+                for item in section.items:
+                    if isinstance(item, ReturnDoc):
+                        lines.extend(self._format_return(item))
+
+        # free text after the sections
+        postamble = [line for line in parsed.postamble if line.strip()]
+        if postamble:
+            lines.append("")
+            lines.extend(postamble)
+
         return "\n".join(lines)
 
     def _build_truncated_header(self, element: CodeElement) -> str:
-        """build truncated header text for an element
+        """
+        an element's header, with its signature shortened
 
         arguments:
             `element: CodeElement`
@@ -452,7 +464,8 @@ class MarkdownGenerator:
             return f"def {element.name}()"
 
     def _build_full_signature(self, element: CodeElement) -> str:
-        """build full signature string for a function/method
+        """
+        a function or method's whole signature
 
         arguments:
             `element: CodeElement`
@@ -482,7 +495,8 @@ class MarkdownGenerator:
         return f"def {element.name}({args_str}){return_annotation}:"
 
     def _get_header_level(self, element_type: str) -> int:
-        """get markdown header level for element type
+        """
+        the header level for a kind of element
 
         arguments:
             `element_type: str`
@@ -501,7 +515,8 @@ class MarkdownGenerator:
         return base + offsets.get(element_type, 2)
 
     def _format_section_header(self, section_type: SectionType) -> str:
-        """format a section header
+        """
+        a section's header, as a list item
 
         arguments:
             `section_type: SectionType`
@@ -516,15 +531,17 @@ class MarkdownGenerator:
             SectionType.PARAMETERS: "parameters",
             SectionType.FUNCTIONS: "functions",
             SectionType.METHODS: "methods",
-            SectionType.RETURNS: "returns",
             SectionType.RAISES: "raises",
+            SectionType.YIELDS: "yields",
+            SectionType.RETURNS: "returns",
             SectionType.USAGE: "usage",
         }
 
         return f"- {names.get(section_type, str(section_type))}:"
 
     def _format_parameter(self, param: ParameterDoc) -> list[str]:
-        """format a parameter documentation
+        """
+        a declared parameter or attribute, as a list item
 
         arguments:
             `param: ParameterDoc`
@@ -556,35 +573,28 @@ class MarkdownGenerator:
                 if module_prefix in STDLIB_LINKS:
                     link_url = STDLIB_LINKS[module_prefix]
 
+        declaration = f"`{param.name}: {type_str}`"
+        if param.default_value:
+            declaration = f"`{param.name}: {type_str} = {param.default_value}`"
         if link_url:
-            # has link: [`name: type`](url)
-            if param.default_value:
-                first_line = f"  - [`{param.name}: {type_str} = {param.default_value}`]({link_url})"
-            else:
-                first_line = f"  - [`{param.name}: {type_str}`]({link_url})"
-        else:
-            # no link: `name: type`
-            if param.default_value:
-                first_line = f"  - `{param.name}: {type_str} = {param.default_value}`"
-            else:
-                first_line = f"  - `{param.name}: {type_str}`"
+            declaration = f"[{declaration}]({link_url})"
+        first_line = f"{self.config.indent()}- {declaration}"
 
         if param.description:
             first_line += "  "  # two spaces for markdown line break
             lines.append(first_line)
             desc = " ".join(param.description)
-            lines.append(f"    {desc}")
+            lines.append(f"{self.config.indent()}  {desc}")
         else:
             lines.append(first_line)
 
         return lines
 
     def _format_function(self, func: FunctionDoc) -> list[str]:
-        """format a function documentation
+        """
+        a listed function or method, as a list item
 
-        for methods/functions sections, only show the function name
-        without the full signature, as the full signature is shown
-        in the actual function documentation
+        only its name is shown, as its own header has the whole signature
 
         arguments:
             `func: FunctionDoc`
@@ -598,20 +608,21 @@ class MarkdownGenerator:
         # extract just the function name from the signature
         # signature format: "def name(args) -> return_type"
         func_name = self._extract_function_name(func.signature)
-        first_line = f"  - `def {func_name}()`"
+        first_line = f"{self.config.indent()}- `def {func_name}()`"
 
         if func.description:
             first_line += "  "  # two spaces for markdown line break
             lines.append(first_line)
             desc = " ".join(func.description)
-            lines.append(f"    {desc}")
+            lines.append(f"{self.config.indent()}  {desc}")
         else:
             lines.append(first_line)
 
         return lines
 
     def _extract_function_name(self, signature: str) -> str:
-        """extract the function name from a signature
+        """
+        the function name in a signature
 
         arguments:
             `signature: str`
@@ -634,7 +645,8 @@ class MarkdownGenerator:
         return signature.strip()
 
     def _format_return(self, ret: ReturnDoc) -> list[str]:
-        """format a return documentation
+        """
+        a return or yield type, as a list item
 
         arguments:
             `ret: ReturnDoc`
@@ -665,20 +677,25 @@ class MarkdownGenerator:
                 if module_prefix in STDLIB_LINKS:
                     link_url = STDLIB_LINKS[module_prefix]
 
-        first_line = f"  - [`{type_str}`]({link_url})" if link_url else f"  - `{type_str}`"
+        first_line = (
+            f"{self.config.indent()}- [`{type_str}`]({link_url})"
+            if link_url
+            else f"{self.config.indent()}- `{type_str}`"
+        )
 
         if ret.description:
             first_line += "  "
             lines.append(first_line)
             desc = " ".join(ret.description)
-            lines.append(f"    {desc}")
+            lines.append(f"{self.config.indent()}  {desc}")
         else:
             lines.append(first_line)
 
         return lines
 
     def _format_exception(self, exc: ExceptionDoc) -> list[str]:
-        """format an exception documentation
+        """
+        an exception, as a list item
 
         arguments:
             `exc: ExceptionDoc`
@@ -688,23 +705,23 @@ class MarkdownGenerator:
             formatted lines
         """
         lines: list[str] = []
-        first_line = f"  - `{exc.exception_class}`"
+        first_line = f"{self.config.indent()}- `{exc.exception_class}`"
 
         if exc.description:
             first_line += "  "  # two spaces for markdown line break
             lines.append(first_line)
             desc = " ".join(exc.description)
-            lines.append(f"    {desc}")
+            lines.append(f"{self.config.indent()}  {desc}")
         else:
             lines.append(first_line)
 
         return lines
 
     def _format_type_with_link(self, type_str: str) -> str:
-        """format a type string with link if available.
+        """
+        a type, linked to its documentation if there's a url for it
 
-        checks baked-in stdlib links first, then user config external links.
-        user config takes precedence over baked-in links.
+        urls in the configuration win over the baked-in standard library ones
 
         arguments:
             `type_str: str`
@@ -739,10 +756,8 @@ class MarkdownGenerator:
         return type_str
 
     def collect_external_types(self, file_paths: list[Path]) -> set[str]:
-        """collect all external type references from docstrings
-
-        scans all files and collects type annotations that reference
-        external modules (stdlib or third-party).
+        """
+        the types from outside your code that the docstrings mention
 
         arguments:
             `file_paths: list[Path]`
@@ -784,14 +799,15 @@ class MarkdownGenerator:
                             types = self._extract_types_from_annotation(item.type_annotation)
                             external_types.update(types)
 
-                # collect types from returns
-                returns_section = parsed.get_section(SectionType.RETURNS)
-                if not returns_section:
-                    continue
-                for item in returns_section.items:
-                    if isinstance(item, ReturnDoc) and item.type_annotation:
-                        types = self._extract_types_from_annotation(item.type_annotation)
-                        external_types.update(types)
+                # collect types from yields and returns
+                for section_type in (SectionType.YIELDS, SectionType.RETURNS):
+                    section = parsed.get_section(section_type)
+                    if not section:
+                        continue
+                    for item in section.items:
+                        if isinstance(item, ReturnDoc) and item.type_annotation:
+                            types = self._extract_types_from_annotation(item.type_annotation)
+                            external_types.update(types)
 
                 # collect types from raises
                 raises_section = parsed.get_section(SectionType.RAISES)
@@ -810,7 +826,8 @@ class MarkdownGenerator:
         return external_types
 
     def _extract_types_from_annotation(self, annotation: str) -> set[str]:
-        """extract external type references from a type annotation
+        """
+        the types from outside your code in an annotation
 
         arguments:
             `annotation: str`
@@ -824,7 +841,7 @@ class MarkdownGenerator:
         # parse the annotation using ast
         try:
             tree = ast.parse(annotation, mode="eval")
-        except SyntaxError:
+        except (SyntaxError, ValueError):  # ValueError: null bytes, before 3.12
             return types
 
         for node in ast.walk(tree):
@@ -848,7 +865,8 @@ class MarkdownGenerator:
         return types
 
     def _guess_exception_module(self, exc_name: str) -> str | None:
-        """guess the module for an exception class
+        """
+        the module an exception class probably comes from
 
         arguments:
             `exc_name: str`
@@ -937,73 +955,78 @@ class MarkdownGenerator:
         external_types: set[str],
         project_root: Path,
     ) -> None:
-        """update external links file with newly discovered types
+        """
+        add newly seen types to the external-link-reference file, with empty urls
 
-        adds any types not already present in the external links
-        configuration to the external link reference file.
+        types already there are left as they are
 
         arguments:
             `external_types: set[str]`
                 set of external type names to add
             `project_root: Path`
                 project root for finding the config file
-
-        returns: `none`
-            no return value
         """
+
         if not external_types:
             return
 
-        # determine which file to update
-        link_ref_file = self.config.external_link_reference
-        config_path = project_root / link_ref_file
+        config_path = project_root.joinpath(self.config.external_link_reference)
 
-        # load existing config from file if it exists
-        existing_links: dict[str, str] = {}
-        doc = tomlkit.document()
-
+        # a file that can't be read is left alone, rather than written over
+        document = tomlkit.document()
         if config_path.exists():
             try:
-                content = config_path.read_text(encoding="utf-8")
-                parsed_doc = tomlkit.parse(content)
-                # get existing external links
-                meadoc_table = parsed_doc.get("meadoc")
-                if isinstance(meadoc_table, dict):
-                    generate_table = meadoc_table.get("generate")
-                    if isinstance(generate_table, dict):
-                        links_table = generate_table.get("external-links")
-                        if isinstance(links_table, dict):
-                            for key, value in links_table.items():
-                                existing_links[str(key)] = str(value)
-                # Re-use the parsed document structure
-                doc = parsed_doc
-            except Exception:
-                pass
+                document = tomlkit.parse(config_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, TOMLKitError):
+                return
 
-        # find new types not already in config
-        new_types = external_types - set(existing_links.keys())
+        # pyproject.toml keeps meadow's tables under [tool]
+        path = ["meadoc", "generate", "external-links"]
+        if config_path.name == "pyproject.toml":
+            path.insert(0, "tool")
 
+        links: _TomlTable | None = document
+        for key in path:
+            links = _child_table(links, key) if links is not None else None
+        if links is None:
+            return
+
+        new_types = sorted(external_types - {str(key) for key in links})
         if not new_types:
             return
 
-        # Check if we need to create new tables or if they exist
-        meadoc_table = doc.get("meadoc")
-        if meadoc_table is None:
-            meadoc_table = tomlkit.table()
-            doc["meadoc"] = meadoc_table
+        for type_name in new_types:
+            links[type_name] = ""
 
-        if "generate" not in meadoc_table:  # type: ignore[operator]
-            meadoc_table["generate"] = tomlkit.table()
-        generate_table = meadoc_table["generate"]
+        with suppress(OSError):
+            _ = config_path.write_text(tomlkit.dumps(document), encoding="utf-8")
 
-        if "external-links" not in generate_table:  # type: ignore[operator]
-            generate_table["external-links"] = tomlkit.table()
-        links_table = generate_table["external-links"]
 
-        # add new types with empty values
-        for type_name in sorted(new_types):
-            links_table[type_name] = ""  # type: ignore
+# whatever a toml table can be read as
+_TomlTable = TOMLDocument | Table | OutOfOrderTableProxy
 
-        # write back to file
-        with suppress(Exception):
-            _ = config_path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+
+def _child_table(parent: _TomlTable, key: str) -> _TomlTable | None:
+    """
+    a table within a toml document or table, added if it isn't there
+
+    arguments:
+        `parent: _TomlTable`
+            where the table is
+        `key: str`
+            the table's name
+
+    returns: `_TomlTable | None`
+        the table, or None if the key holds something that isn't a table
+    """
+
+    if key not in parent:
+        # the local stubs type tomlkit.table() apart from tomlkit.items.Table
+        table = cast(Table, cast(object, tomlkit.table()))
+        parent[key] = table  # type: ignore[assignment]  # pyright: ignore[reportArgumentType]
+        return table
+
+    child: object = parent[key]
+    if isinstance(child, (Table, OutOfOrderTableProxy)):
+        return child
+    return None

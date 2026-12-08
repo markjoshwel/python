@@ -1,20 +1,51 @@
-"""docstring generator for meadow.
+"""
+writing MDF docstrings into source files, for `meadoc format`
 
 with all my heart, 2025-2026, mark joshwel <mark@joshwel.co>
-SPDX-License-Identifier: Unlicense OR 0BSD
+SPDX-License-Identifier: 0BSD
 
-this module generates MDF-compliant docstrings from Python code elements.
+missing docstrings are generated from the code, and outdated ones rebuilt,
+keeping everything that was written by hand
 """
 
+import re
 from pathlib import Path
 from typing import TypedDict
 
-from .config import Config, FormatConfig
-from .validator import CodeElement, analyse_file
+from .config import Config, line_ending_for
+from .errors import ErrorCode
+from .parser import (
+    INCOMING_SECTIONS,
+    OUTGOING_SECTIONS,
+    ParameterDoc,
+    ParsedDocstring,
+    ReturnDoc,
+    Section,
+    SectionType,
+    parse_docstring,
+)
+from .validator import CodeElement, MDFValidator, analyse_file, returns_value
+
+DEFAULT_TODOC_MESSAGE = "# TODOC: meadoc"
+
+# what --fix-malformed rebuilds: anything outdated, and sections out of order.
+# a missing methods or functions entry is left to you, as meadoc doesn't write
+# those
+FIXABLE_CODES = (ErrorCode.OUTDATED_MDF_DOCSTRING, ErrorCode.SECTIONS_OUT_OF_ORDER)
+NOT_FIXABLE_CODES = (ErrorCode.MISSING_FUNCTION_DECLARATION,)
+
+# what --fix-malformed fixes by moving the preamble, without a rebuild
+SUMMARY_LINE_CODES = (
+    ErrorCode.MULTI_LINE_SUMMARY_FIRST_LINE,
+    ErrorCode.MULTI_LINE_SUMMARY_SECOND_LINE,
+)
+
+_OPENING_QUOTES = re.compile(r"^(\s*[rRuU]?(?:\"\"\"|\'\'\'))(.*)$")
 
 
 class UpdateResult(TypedDict):
-    """result of updating docstrings in a file.
+    """
+    what updating a file's docstrings did
 
     attributes:
         `generated: int`
@@ -22,9 +53,9 @@ class UpdateResult(TypedDict):
         `updated: int`
             number of existing docstrings updated
         `skipped: int`
-            number of docstrings skipped
+            number of docstrings that needed fixing but were left alone
         `malformed: int`
-            number of malformed docstrings found
+            number of docstrings with malformed syntax, which are never rewritten
     """
 
     generated: int
@@ -34,299 +65,266 @@ class UpdateResult(TypedDict):
 
 
 class DocstringBuilder:
-    """builds MDF docstrings from code elements.
-
-    Combines generation and updating logic into a single builder class
-    with a clear lifecycle.
+    """
+    builds MDF docstrings from code elements
 
     attributes:
-        `config: FormatConfig`
-            configuration for docstring formatting
+        `config: Config`
+            configuration, for indentation and where the preamble goes
+        `todoc_message: str`
+            placeholder text for anything that still needs writing
 
-    examples:
+    usage:
         ```python
         builder = DocstringBuilder(config)
 
-        # Generate new docstring
+        # generate a new docstring
         docstring = builder.build(element)
 
-        # Update existing docstring
+        # rebuild an existing docstring, keeping what was written by hand
         docstring = builder.build(element, existing_docstring)
         ```
     """
 
-    config: FormatConfig
+    config: Config
+    todoc_message: str
 
-    def __init__(self, config: FormatConfig | None = None) -> None:
-        """initialise the builder
-
-        arguments:
-            `config: FormatConfig | None = None`
-                format configuration
-
-        returns: `none`
-            no return value
-        """
-        self.config = config or FormatConfig()
-
-    def build(
+    def __init__(
         self,
-        element: CodeElement,
-        existing_docstring: str | None = None,
-    ) -> str:
-        """build an mdf docstring for a code element
+        config: Config | None = None,
+        todoc_message: str = DEFAULT_TODOC_MESSAGE,
+    ) -> None:
+        self.config = config or Config.default()
+        self.todoc_message = todoc_message
+
+    def build(self, element: CodeElement, existing_docstring: str | None = None) -> str:
+        """
+        an MDF docstring for a code element
+
+        declarations come from the code. descriptions, body text, and the sections
+        that can't be generated (methods, raises, usage) are kept from the existing
+        docstring
 
         arguments:
             `element: CodeElement`
                 code element to document
             `existing_docstring: str | None = None`
-                existing docstring to preserve preamble/body from
+                existing docstring to keep written content from
 
         returns: `str`
-            generated mdf docstring
+            the docstring's content, without quotes
         """
-        # extract existing content
-        preamble = ""
-        body: list[str] = []
+        parsed = parse_docstring(existing_docstring) if existing_docstring else ParsedDocstring()
+        indent = self.config.format.indent()
 
-        if existing_docstring:
-            preamble, body = self._extract_existing_content(existing_docstring)
+        lines: list[str] = [parsed.preamble or self._generate_preamble(element)]
+        if parsed.body:
+            lines.extend(["", *parsed.body])
 
-        # generate new docstring
-        result_lines: list[str] = []
+        lines.extend(self._incoming_section(element, parsed, indent))
 
-        # preamble
-        result_lines.append(preamble or self._generate_preamble(element))
+        for section_types in (OUTGOING_SECTIONS, frozenset({SectionType.RAISES})):
+            lines.extend(_copy_sections(parsed, section_types))
 
-        # body
-        if body:
-            result_lines.append("")
-            result_lines.extend(body)
+        lines.extend(self._returns_sections(element, parsed, indent))
+        lines.extend(_copy_sections(parsed, frozenset({SectionType.USAGE})))
 
-        # arguments section
-        if element.arguments:
-            result_lines.append("")
-            result_lines.extend(self._generate_arguments_section(element))
+        if parsed.postamble:
+            lines.extend(["", *parsed.postamble])
 
-        # returns section (always generate, even for None)
-        result_lines.append("")
-        result_lines.extend(self._generate_returns_section(element))
-
-        return self._format_docstring(result_lines)
-
-    def _extract_existing_content(self, docstring: str) -> tuple[str, list[str]]:
-        """extract preamble and body from existing docstring
-
-        arguments:
-            `docstring: str`
-                existing docstring
-
-        returns: `tuple[str, list[str]]`
-            (preamble, body_lines)
-        """
-        lines = docstring.strip().split("\n")
-        if not lines:
-            return "", []
-
-        preamble = ""
-        body: list[str] = []
-
-        # first non-empty line is preamble
-        for line in lines:
-            stripped = line.strip()
-            if stripped:
-                preamble = stripped
-                break
-
-        # remaining lines before any sections are body
-        in_body = False
-        for line in lines:
-            stripped = line.strip()
-            if stripped == preamble:
-                in_body = True
-                continue
-            if in_body and not self._is_section_header(stripped):
-                body.append(line)
-            elif self._is_section_header(stripped):
-                break
-
-        return preamble, body
+        return self._format_docstring(lines)
 
     def _generate_preamble(self, element: CodeElement) -> str:
-        """generate a preamble for an element
-
-        arguments:
-            `element: CodeElement`
-                element to generate preamble for
-
-        returns: `str`
-            generated preamble
-        """
         name = element.name.split(".")[-1]
-
         match element.element_type:
             case "module":
                 return f"module-level docstring for {name}"
             case "class":
                 return f"a class representing {name}"
-            case "function" | "method":
-                return f"{name} implementation"
             case _:
-                return f"documentation for {name}"
+                return f"{name} implementation"
 
-    def _is_section_header(self, line: str) -> bool:
-        """check if a line is a section header
-
-        arguments:
-            `line: str`
-                line to check
-
-        returns: `bool`
-            true if line is a section header
+    def _incoming_section(
+        self,
+        element: CodeElement,
+        parsed: ParsedDocstring,
+        indent: str,
+    ) -> list[str]:
         """
-        headers = [
-            "attributes:",
-            "arguments:",
-            "parameters:",
-            "functions:",
-            "methods:",
-            "returns:",
-            "raises:",
-            "usage:",
-            "examples:",
-        ]
-        return line.lower().rstrip() in headers
-
-    def _generate_arguments_section(self, element: CodeElement) -> list[str]:
-        """generate arguments or parameters section
+        the arguments or attributes section, from the code
 
         arguments:
             `element: CodeElement`
-                element with arguments
+                element to document
+            `parsed: ParsedDocstring`
+                existing docstring, for descriptions and the section's name
+            `indent: str`
+                one level of indentation
 
         returns: `list[str]`
-            section lines
+            section lines, starting with a blank line, or nothing
         """
-        if not element.arguments:
+        declarations: list[tuple[str, str | None, str | None]]
+        if element.element_type == "class":
+            declarations = [(name, annotation, None) for name, annotation in element.attributes]
+            header = "attributes"
+        else:
+            declarations = element.arguments
+            header = "arguments"
+
+        existing = parsed.get_first_section(INCOMING_SECTIONS)
+        if existing is not None and element.element_type != "class":
+            header = existing.header
+        if not declarations:
+            # keep a hand-written section even if there is nothing to declare
+            return _copy_sections(parsed, INCOMING_SECTIONS)
+
+        descriptions: dict[str, list[str]] = {}
+        if existing is not None:
+            for item in existing.items:
+                if isinstance(item, ParameterDoc) and item.description:
+                    descriptions[item.name.lstrip("*")] = item.description
+
+        lines = ["", f"{header}:"]
+        for name, annotation, default in declarations:
+            declaration = f"{name}: {annotation or 'Any'}"
+            if default is not None:
+                declaration += f" = {default}"
+            lines.append(f"{indent}`{declaration}`")
+            for description in descriptions.get(name.lstrip("*"), [self.todoc_message]):
+                lines.append(f"{indent * 2}{description}")
+
+        return lines
+
+    def _returns_sections(
+        self,
+        element: CodeElement,
+        parsed: ParsedDocstring,
+        indent: str,
+    ) -> list[str]:
+        """
+        the yields and returns sections
+
+        arguments:
+            `element: CodeElement`
+                element to document
+            `parsed: ParsedDocstring`
+                existing docstring, for descriptions
+            `indent: str`
+                one level of indentation
+
+        returns: `list[str]`
+            section lines, each section starting with a blank line
+        """
+        if element.element_type not in ("function", "method"):
             return []
 
-        arg_lines: list[str] = []
+        lines: list[str] = []
+        if element.is_generator:
+            lines.extend(_copy_sections(parsed, frozenset({SectionType.YIELDS})))
+            lines.extend(_copy_sections(parsed, frozenset({SectionType.RETURNS})))
+            if lines or not element.return_annotation:
+                return lines
+            # no yields section yet: document the iterator type as returned
+            return ["", f"returns: `{element.return_annotation}`", f"{indent}{self.todoc_message}"]
 
-        # choose section name
-        section_name = "attributes:" if element.element_type == "class" else "arguments:"
-        arg_lines.append(section_name)
+        if not returns_value(element):
+            return []
 
-        # generate entries
-        indent = " " * self.config.indent_width
+        description = [self.todoc_message]
+        existing = parsed.get_section(SectionType.RETURNS)
+        if existing is not None:
+            written = [
+                line
+                for item in existing.items
+                if isinstance(item, ReturnDoc)
+                for line in item.description
+            ]
+            description = written or description
 
-        for arg_name, type_ann, default in element.arguments:
-            type_str = type_ann or "Any"
-            if default:
-                decl = f"`{arg_name}: {type_str} = {default}`"
-            else:
-                decl = f"`{arg_name}: {type_str}`"
-
-            arg_lines.append(f"{indent}{decl}")
-            arg_lines.append(f"{indent}{indent}description for {arg_name}")
-
-        return arg_lines
-
-    def _generate_returns_section(self, element: CodeElement) -> list[str]:
-        """generate returns section
-
-        arguments:
-            `element: CodeElement`
-                element with return annotation
-
-        returns: `list[str]`
-            section lines
-        """
-        ret_lines: list[str] = []
-        indent = " " * self.config.indent_width
-
-        # Always generate returns section, even for None
-        if element.return_annotation:
-            ret_lines.append(f"returns: `{element.return_annotation}`")
-        else:
-            ret_lines.append("returns: `none`")
-        ret_lines.append(f"{indent}description of return value")
-
-        return ret_lines
+        lines = ["", f"returns: `{element.return_annotation}`"]
+        lines.extend(f"{indent}{line}" for line in description)
+        return lines
 
     def _format_docstring(self, lines: list[str]) -> str:
-        """format docstring lines with proper indentation
-
-        arguments:
-            `lines: list[str]`
-                lines to format
-
-        returns: `str`
-            formatted docstring
-        """
         content = "\n".join(lines)
-
-        if self.config.multi_line_summary_on_line == 2 and not content.startswith("\n"):
+        if self.config.multi_line_summary_on_line == 2 and len(lines) > 1:
             content = "\n" + content
-
         return content
 
 
-class DocstringUpdater:
-    """updates existing docstrings in source files.
+def _copy_sections(parsed: ParsedDocstring, section_types: frozenset[SectionType]) -> list[str]:
+    """
+    copy existing sections verbatim
 
-    Orchestrates the process of analysing files, generating docstrings,
-    and tracking what changes would be made.
+    arguments:
+        `parsed: ParsedDocstring`
+            existing docstring
+        `section_types: frozenset[SectionType]`
+            which sections to copy
+
+    returns: `list[str]`
+        the sections' lines, each section starting with a blank line
+    """
+    lines: list[str] = []
+    for section in parsed.sections:
+        if section.section_type in section_types:
+            lines.extend(["", *_trimmed(section)])
+    return lines
+
+
+def _trimmed(section: Section) -> list[str]:
+    content = list(section.content)
+    while content and not content[-1].strip():
+        _ = content.pop()
+    return content
+
+
+class DocstringUpdater:
+    """
+    adds missing docstrings to source files, and rebuilds outdated ones
 
     attributes:
         `config: Config`
             meadow configuration
         `builder: DocstringBuilder`
             builder for generating docstrings
+        `validator: MDFValidator`
+            validator, to decide what needs a docstring or a fix
 
-    examples:
+    usage:
         ```python
         updater = DocstringUpdater(config)
         result = updater.update_file(Path("src/main.py"))
 
-        print(f"Generated: {result['generated']}")
-        print(f"Updated: {result['updated']}")
+        print(f"generated: {result['generated']}")
+        print(f"updated: {result['updated']}")
         ```
     """
 
     config: Config
     builder: DocstringBuilder
+    validator: MDFValidator
 
-    def __init__(self, config: Config) -> None:
-        """initialise the updater
-
-        arguments:
-            `config: Config`
-                configuration
-
-        returns: `none`
-            no return value
-        """
+    def __init__(self, config: Config, todoc_message: str = DEFAULT_TODOC_MESSAGE) -> None:
         self.config = config
-        self.builder = DocstringBuilder(config.format)
+        self.builder = DocstringBuilder(config, todoc_message)
+        self.validator = MDFValidator(config)
 
     def update_file(self, file_path: Path, fix_malformed: bool = False) -> UpdateResult:
-        """update docstrings in a file
+        """
+        add missing docstrings to a file, and optionally rebuild outdated ones
 
         arguments:
             `file_path: Path`
                 path to python file
             `fix_malformed: bool = False`
-                whether to fix malformed docstrings
+                whether to rebuild docstrings that are outdated or out of order
 
         returns: `UpdateResult`
             summary of changes
         """
-        result: UpdateResult = {
-            "generated": 0,
-            "updated": 0,
-            "skipped": 0,
-            "malformed": 0,
-        }
+        result: UpdateResult = {"generated": 0, "updated": 0, "skipped": 0, "malformed": 0}
 
         elements = analyse_file(file_path)
         if elements is None:
@@ -334,124 +332,187 @@ class DocstringUpdater:
 
         replacements: list[tuple[int, int, list[str]]] = []
         insertions: list[tuple[int, list[str]]] = []
+        source_lines: list[str] | None = None
 
         for element in elements:
-            if not self._should_document(element):
+            if element.ignore:
+                continue
+            if element.element_type == "module" and not self.config.module_docstrings:
+                continue
+
+            diagnostics = self.validator.check_element(element)
+            if not diagnostics:
                 continue
 
             if element.docstring is None:
-                # generate new docstring
-                docstring = self.builder.build(element)
-                insertions.append(
-                    (
-                        element.insert_line,
-                        self._render_docstring(docstring, element.docstring_indent),
-                    )
-                )
-                result["generated"] += 1
-            elif fix_malformed:
-                # update existing
-                docstring = self.builder.build(element, element.docstring)
-                if element.docstring_start_line is None or element.docstring_end_line is None:
+                # a one-liner like `def f(): return 1` has nowhere to put one
+                if element.insert_line <= element.line_number:
                     result["skipped"] += 1
                     continue
-                replacements.append(
-                    (
-                        element.docstring_start_line,
-                        element.docstring_end_line,
-                        self._render_docstring(docstring, element.docstring_indent),
-                    )
+
+                docstring = self.builder.build(element)
+                insertions.append(
+                    (element.insert_line, _render_docstring(docstring, element.docstring_indent))
                 )
-                result["updated"] += 1
-            else:
+                result["generated"] += 1
+                continue
+
+            if any(diagnostic.code.value.startswith("MDW2") for diagnostic in diagnostics):
+                result["malformed"] += 1
+
+            fixable = any(
+                code.covers(diagnostic.code)
+                and not any(other.covers(diagnostic.code) for other in NOT_FIXABLE_CODES)
+                for diagnostic in diagnostics
+                for code in FIXABLE_CODES
+            )
+            misplaced = any(diagnostic.code in SUMMARY_LINE_CODES for diagnostic in diagnostics)
+            if not (fixable or misplaced):
+                continue
+
+            if (
+                not fix_malformed
+                or element.docstring_start_line is None
+                or element.docstring_end_line is None
+            ):
                 result["skipped"] += 1
+                continue
+
+            if not fixable:
+                if source_lines is None:
+                    source_lines = file_path.read_text(encoding="utf-8").splitlines()
+                moved = _move_preamble(
+                    source_lines,
+                    element.docstring_start_line,
+                    self.config.multi_line_summary_on_line,
+                )
+                if moved is None:
+                    result["skipped"] += 1
+                else:
+                    replacements.append(moved)
+                    result["updated"] += 1
+                continue
+
+            docstring = self.builder.build(element, element.raw_docstring or element.docstring)
+            replacements.append(
+                (
+                    element.docstring_start_line,
+                    element.docstring_end_line,
+                    _render_docstring(docstring, element.docstring_indent),
+                )
+            )
+            result["updated"] += 1
 
         if insertions or replacements:
-            self._write_changes(file_path, insertions, replacements)
+            _write_changes(file_path, insertions, replacements, self.config.format.line_ending)
 
         return result
 
-    def _render_docstring(self, content: str, indent: str) -> list[str]:
-        """render generated docstring content as source lines
 
-        arguments:
-            `content: str`
-                generated docstring content without quote delimiters
-            `indent: str`
-                indentation to apply to the docstring block
+def _move_preamble(
+    source_lines: list[str],
+    start_line: int,
+    summary_line: int,
+) -> tuple[int, int, list[str]] | None:
+    """
+    move a docstring's preamble onto the configured line, leaving the rest as is
 
-        returns: `list[str]`
-            rendered source lines
-        """
-        content_lines = content.splitlines()
-        if not content_lines:
-            return [f'{indent}""""""']
+    arguments:
+        `source_lines: list[str]`
+            the file's lines
+        `start_line: int`
+            1-indexed line the docstring's opening quotes are on
+        `summary_line: int`
+            1 to put the preamble right after the opening quotes, 2 to put it
+            on the line after
 
-        rendered = [f'{indent}"""{content_lines[0]}']
-        rendered.extend(f"{indent}{line}" for line in content_lines[1:])
-        rendered.append(f'{indent}"""')
-        return rendered
+    returns: `tuple[int, int, list[str]] | None`
+        1-indexed inclusive line range and the lines to replace it with, or
+        None if the docstring isn't laid out in a way this can fix
+    """
 
-    def _write_changes(
-        self,
-        file_path: Path,
-        insertions: list[tuple[int, list[str]]],
-        replacements: list[tuple[int, int, list[str]]],
-    ) -> None:
-        """write generated docstring changes to a source file
+    match = _OPENING_QUOTES.match(source_lines[start_line - 1])
+    if match is None:
+        return None
 
-        arguments:
-            `file_path: Path`
-                path to python file
-            `insertions: list[tuple[int, list[str]]]`
-                1-indexed insertion line and source lines to insert
-            `replacements: list[tuple[int, int, list[str]]]`
-                1-indexed inclusive line range and source lines to replace
+    quotes, rest = match.group(1), match.group(2).strip()
+    indent = quotes[: len(quotes) - len(quotes.lstrip())]
 
-        returns: `none`
-            no return value
-        """
-        source = file_path.read_text(encoding="utf-8")
-        has_trailing_newline = source.endswith(("\n", "\r"))
-        lines = source.splitlines()
+    if summary_line == 2:
+        if not rest:
+            return None
+        return (start_line, start_line, [quotes, f"{indent}{rest}"])
 
-        for start_line, end_line, rendered in sorted(
-            replacements,
-            key=lambda item: item[0],
-            reverse=True,
-        ):
-            lines[start_line - 1 : end_line] = rendered
+    if rest:
+        return None
 
-        for insert_line, rendered in sorted(
-            insertions,
-            key=lambda item: item[0],
-            reverse=True,
-        ):
-            lines[insert_line - 1 : insert_line - 1] = rendered
+    # the preamble is the first line with something on it
+    preamble = start_line
+    while preamble < len(source_lines) and not source_lines[preamble].strip():
+        preamble += 1
+    if preamble >= len(source_lines) or '"""' in source_lines[preamble]:
+        return None
 
-        _ = file_path.write_text(
-            "\n".join(lines) + ("\n" if has_trailing_newline else ""),
-            encoding="utf-8",
-        )
+    return (start_line, preamble + 1, [quotes + source_lines[preamble].strip()])
 
-    def _should_document(self, element: CodeElement) -> bool:
-        """check if an element should be documented
 
-        arguments:
-            `element: CodeElement`
-                element to check
+def _render_docstring(content: str, indent: str) -> list[str]:
+    """
+    render docstring content as source lines
 
-        returns: `bool`
-            true if element should be documented
-        """
-        name = element.name.split(".")[-1]
+    arguments:
+        `content: str`
+            docstring content without quotes
+        `indent: str`
+            indentation to apply to the docstring block
 
-        # skip private elements
-        if name.startswith("_") and not name.startswith("__"):
-            return False
+    returns: `list[str]`
+        rendered source lines
+    """
+    content_lines = content.split("\n")
+    if len(content_lines) == 1:
+        return [f'{indent}"""{content_lines[0]}"""']
 
-        # skip module docstrings if disabled
-        if element.element_type == "module":
-            return self.config.module_docstrings
+    rendered = [f'{indent}"""{content_lines[0]}']
+    rendered.extend(f"{indent}{line}" if line.strip() else "" for line in content_lines[1:])
+    rendered.append(f'{indent}"""')
+    return rendered
 
-        return True
+
+def _write_changes(
+    file_path: Path,
+    insertions: list[tuple[int, list[str]]],
+    replacements: list[tuple[int, int, list[str]]],
+    line_ending: str = "auto",
+) -> None:
+    """
+    write docstring changes to a source file
+
+    edits are applied bottom-up, so earlier line numbers stay valid
+
+    arguments:
+        `file_path: Path`
+            path to python file
+        `insertions: list[tuple[int, list[str]]]`
+            1-indexed insertion line and source lines to insert
+        `replacements: list[tuple[int, int, list[str]]]`
+            1-indexed inclusive line range and source lines to replace
+        `line_ending: str = "auto"`
+            the format line-ending setting. "auto" keeps the file's own
+    """
+
+    with file_path.open(encoding="utf-8", newline="") as file:
+        source = file.read()
+    ending = line_ending_for(line_ending, source)
+    has_trailing_newline = source.endswith(("\n", "\r"))
+    lines = source.splitlines()
+
+    edits: list[tuple[int, int, list[str]]] = [
+        *replacements,
+        *((line, line - 1, rendered) for line, rendered in insertions),
+    ]
+    for start_line, end_line, rendered in sorted(edits, key=lambda edit: edit[0], reverse=True):
+        lines[start_line - 1 : end_line] = rendered
+
+    with file_path.open("w", encoding="utf-8", newline="") as file:
+        _ = file.write(ending.join(lines) + (ending if has_trailing_newline else ""))
