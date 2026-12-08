@@ -1,0 +1,13 @@
+before.py:12:12: uncaught ValueError? from PurePath().with_suffix()
+    gets out through renamed()
+before.py:17:12: uncaught OSError, RuntimeError? from archive.testzip()
+    gets out through checked()
+before.py:21:12: uncaught KeyError?, OSError, RuntimeError?, zipfile.BadZipFile from archive.read()
+    gets out through member()
+before.py:26:12: uncaught pathlib.UnsupportedOperation~ from PosixPath()
+    gets out through posix()
+before.py:30:12: uncaught OSError from ctypes.OleDLL()
+    gets out through loaded()
+before.py:35:12: uncaught EOFError, OSError from connection.recv_bytes()
+    gets out through received()
+6 places let exceptions out uncaught

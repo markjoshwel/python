@@ -171,7 +171,9 @@ csv.{reader,writer,DictReader,DictWriter}: -
 configparser.ConfigParser.read: configparser.Error
 configparser.ConfigParser.{get,getint,getfloat,getboolean}: configparser.Error, ValueError?
 zipfile.ZipFile: zipfile.BadZipFile, OSError unless memory
-zipfile.ZipFile.{read,open,extract,extractall}: zipfile.BadZipFile, OSError, KeyError?
+# a member that's encrypted, with no password or the wrong one, is a RuntimeError
+zipfile.ZipFile.{read,open,extract,extractall}: zipfile.BadZipFile, OSError, RuntimeError, KeyError?
+zipfile.ZipFile.testzip: OSError, RuntimeError
 zipfile.ZipFile.{namelist,infolist,close,__enter__,__exit__}: -
 tarfile.open: tarfile.TarError, OSError
 gzip.open: OSError
@@ -221,6 +223,14 @@ asyncio.{run,sleep,gather,create_task,get_event_loop,get_running_loop,new_event_
 threading.{Thread,Lock,RLock,Event,Condition,Semaphore,Timer,local}: -
 threading.Thread.{start,join,is_alive}: -
 concurrent.futures.Future.result: TimeoutError if timeout, concurrent.CancelledError?
+
+# the mined file reads a note of what used to be raised as the class being raised only
+# then. these still raise it, for other reasons or by another name, and 3.13's pathlib
+# raises UnsupportedOperation where it raised NotImplementedError
+pathlib.PurePath.with_suffix: ValueError?
+pathlib.{PosixPath,WindowsPath}: pathlib.UnsupportedOperation~, NotImplementedError before 3.13
+ctypes.OleDLL: OSError
+multiprocessing.connection.Connection.recv_bytes: EOFError, OSError
 
 # these call the functions they're handed there and then, so a handler around them
 # is a handler around those. anything else is taken to keep the function for later

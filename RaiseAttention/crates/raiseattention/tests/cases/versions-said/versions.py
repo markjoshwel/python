@@ -9,5 +9,5 @@ def loose(path: Path) -> Path:
 
 
 def suffixed(path: Path) -> Path:
-    # before 3.14, a suffix of only a dot was a ValueError
+    # a suffix that doesn't start with a dot is a ValueError on every python
     return path.with_suffix(".")

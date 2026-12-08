@@ -1287,7 +1287,8 @@ impl<'w> Linker<'w> {
             .filter_map(|name| own(self, name))
             .map(|module| FnRef { module, index: 0 })
             .collect();
-        let raises = match found {
+        // the standard library is always there
+        let raises = match found || self.world.know.standard(&import.module) {
             true => Vec::new(),
             false => vec![("ImportError".into(), Kind::Bug)],
         };

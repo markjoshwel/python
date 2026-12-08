@@ -211,6 +211,8 @@ pub struct Knowledge {
     pub allow: BTreeSet<String>,
     /// callables that call the functions they're handed, there and then: `map`, `sorted`
     calls: HashSet<String>,
+    /// the standard library's top-level modules, as far as the mined file names them
+    standard: HashSet<String>,
 }
 
 const MINED: &str = include_str!("../knowledge/stdlib-3.15.pyras");
@@ -289,9 +291,26 @@ impl Knowledge {
             if let Some((line, error)) = knowledge.load(text, None).first() {
                 panic!("bundled {name}: line {line}: {error}");
             }
+
+            if *name == "stdlib-3.15.pyras" {
+                let named = (knowledge.spoken.iter())
+                    .chain(knowledge.bases.keys())
+                    .chain(knowledge.aliases.keys());
+                knowledge.standard = named
+                    .filter_map(|name| name.split_once('.'))
+                    .map(|(top, _)| top.to_string())
+                    .collect();
+            }
         }
 
         knowledge
+    }
+
+    /// whether a module is in the standard library, so importing it can't fail. only
+    /// those the mined file names anything in are known to be
+    pub fn standard(&self, module: &str) -> bool {
+        let top = module.split('.').next().unwrap_or(module);
+        self.standard.contains(top)
     }
 
     /// read a .pyras text over what's already known. later entries replace earlier ones

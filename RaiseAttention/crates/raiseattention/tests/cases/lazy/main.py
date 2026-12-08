@@ -6,6 +6,7 @@ import contextlib
 
 lazy import settings
 lazy from settings import TEXT
+lazy import json
 
 # python won't have a lazy import in a try, but it will in a with, and this catches nothing
 with contextlib.suppress(ImportError):
@@ -40,3 +41,16 @@ def optional(text: str) -> object:
 def shadowed(yaml: str) -> str:
     # a parameter, not the import
     return yaml.strip()
+
+
+def tolerant(text: str) -> str:
+    # yaml is imported when the handler's class is read, outside the try
+    try:
+        return text.strip()
+    except yaml.YAMLError:
+        return ""
+
+
+def decode(text: str) -> object:
+    # json is in the standard library, so importing it can't fail
+    return json.loads(text)

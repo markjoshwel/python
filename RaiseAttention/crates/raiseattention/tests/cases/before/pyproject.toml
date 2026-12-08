@@ -1,0 +1,3 @@
+[tool.raiseattention]
+level = "pedantic"
+python = "3.15"

@@ -834,6 +834,15 @@ impl Walker<'_> {
         self.statements(&stmt.orelse, &mut orelse);
         self.statements(&stmt.finalbody, &mut finally);
 
+        // a handler's classes are read when something reaches it, and what reading them
+        // raises, like a lazy import's, isn't caught by this try's handlers
+        for ast::ExceptHandler::ExceptHandler(handler) in &stmt.handlers {
+            if let Some(classes) = handler.type_.as_deref() {
+                self.statement = classes.range();
+                self.expression(classes, out);
+            }
+        }
+
         out.push(Node::Try {
             body,
             handlers,
