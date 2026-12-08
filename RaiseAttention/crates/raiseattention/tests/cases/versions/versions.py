@@ -1,4 +1,5 @@
-"""what an older python the project supports raises counts too"""
+"""what an older python the project supports raises counts too. requires-python goes over
+the virtual environment's python"""
 
 from pathlib import Path
 

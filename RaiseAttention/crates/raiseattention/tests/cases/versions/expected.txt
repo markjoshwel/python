@@ -1,5 +1,5 @@
-versions.py:8:12: uncaught RuntimeError? from path.resolve()
+versions.py:9:12: uncaught RuntimeError? from path.resolve()
     gets out through loose()
-versions.py:12:12: uncaught OSError, RuntimeError? from path.resolve()
+versions.py:13:12: uncaught OSError, RuntimeError? from path.resolve()
     gets out through strict()
 2 places let exceptions out uncaught

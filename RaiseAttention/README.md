@@ -230,6 +230,7 @@ tests = false               # test files are left out unless this is true
 allow = ["app.Shutdown"]    # classes that may get out
 external = true             # read installed packages to see what they raise
 venv = ".venv"              # where they're installed, if it isn't found
+python = "3.11"             # the oldest python it runs on, if requires-python doesn't say
 
 [[tool.raiseattention.overrides]]
 paths = ["src/app/api/**"]

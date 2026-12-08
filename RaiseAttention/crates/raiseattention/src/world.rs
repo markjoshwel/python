@@ -46,10 +46,31 @@ pub struct Config {
     pub overrides: Vec<Override>,
     /// what callables raise, written as in a .pyras file: `"pkg.fetch" = "FetchError"`
     pub raises: BTreeMap<String, String>,
-    /// the oldest python the project supports, from `requires-python` in pyproject.toml's
-    /// `[project]`. without one, facts about older pythons are left out
-    #[serde(skip)]
+    /// the oldest python the project runs on: `python = "3.11"`, or else the lower bound
+    /// of `requires-python`, or else the python of its virtual environment. linking takes
+    /// `OLDEST_PYTHON` when none of them say
+    #[serde(deserialize_with = "version")]
     pub python: Option<(u8, u8)>,
+}
+
+/// the oldest python still getting security fixes, for a project that doesn't say which
+/// it runs on. it's the one most likely to be running something old
+pub const OLDEST_PYTHON: (u8, u8) = (3, 11);
+
+/// `python = "3.11"`. a toml number won't do, since `3.10` would read as 3.1
+fn version<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<(u8, u8)>, D::Error> {
+    let text = String::deserialize(from)?;
+    let mut parts = text.split('.');
+
+    let parsed = match (parts.next(), parts.next(), parts.next()) {
+        (Some(major), Some(minor), None) => major.parse().ok().zip(minor.parse().ok()),
+        _ => None,
+    };
+    parsed.map(Some).ok_or_else(|| {
+        serde::de::Error::custom(format!(
+            "python needs a version like \"3.11\", not \"{text}\""
+        ))
+    })
 }
 
 impl Default for Config {
@@ -79,33 +100,30 @@ impl Config {
         let project = std::fs::read_to_string(&shared)
             .ok()
             .and_then(|text| toml::from_str::<toml::Table>(&text).ok());
-        let python = project
+        let required = project
             .as_ref()
             .and_then(|table| table.get("project")?.get("requires-python")?.as_str())
             .and_then(oldest_python);
 
-        if let Ok(text) = std::fs::read_to_string(&own) {
-            let config: Config =
-                toml::from_str(&text).map_err(|error| format!("{}: {error}", own.display()))?;
-            return Ok(Config { python, ..config });
-        }
-
-        let config = project
+        let config = if let Ok(text) = std::fs::read_to_string(&own) {
+            toml::from_str(&text).map_err(|error| format!("{}: {error}", own.display()))?
+        } else if let Some(config) = project
             .as_ref()
             .and_then(|table| table.get("tool")?.get("raiseattention"))
-            .cloned();
-
-        if let Some(config) = config {
-            let config: Config = config
+        {
+            config
+                .clone()
                 .try_into()
-                .map_err(|error| format!("{}: [tool.raiseattention]: {error}", shared.display()))?;
-            return Ok(Config { python, ..config });
-        }
+                .map_err(|error| format!("{}: [tool.raiseattention]: {error}", shared.display()))?
+        } else {
+            Config::default()
+        };
 
-        Ok(Config {
-            python,
-            ..Config::default()
-        })
+        let python = config
+            .python
+            .or(required)
+            .or_else(|| venv_python(root, &config));
+        Ok(Config { python, ..config })
     }
 }
 
@@ -124,6 +142,34 @@ fn oldest_python(specifier: &str) -> Option<(u8, u8)> {
             Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
         })
         .max()
+}
+
+/// the python the project's own virtual environment was made from. one that's merely
+/// active may be anyone's, so it isn't asked
+fn venv_python(root: &Path, config: &Config) -> Option<(u8, u8)> {
+    let configured = config.venv.as_ref().map(|venv| root.join(venv));
+    let candidates = [
+        configured,
+        Some(root.join(".venv")),
+        Some(root.join("venv")),
+    ];
+
+    candidates.into_iter().flatten().find_map(|venv| {
+        let config = std::fs::read_to_string(venv.join("pyvenv.cfg")).ok()?;
+        let version = setting(&config, "version").or_else(|| setting(&config, "version_info"))?;
+        let mut parts = version.split('.');
+
+        Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+    })
+}
+
+/// a `key = value` line of a pyvenv.cfg
+fn setting(config: &str, key: &str) -> Option<String> {
+    config
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(name, _)| name.trim() == key)
+        .map(|(_, value)| value.trim().to_string())
 }
 
 /// the nearest directory at or above `start` that looks like a project's root
@@ -427,16 +473,9 @@ fn standard_library(venv: &Path) -> Vec<PathBuf> {
         return Vec::new();
     };
 
-    let setting = |key: &str| {
-        let lines = config.lines().filter_map(|line| line.split_once('='));
-        lines
-            .clone()
-            .find(|(name, _)| name.trim() == key)
-            .map(|(_, value)| value.trim().to_string())
-    };
     let (Some(home), Some(version)) = (
-        setting("home"),
-        setting("version").or_else(|| setting("version_info")),
+        setting(&config, "home"),
+        setting(&config, "version").or_else(|| setting(&config, "version_info")),
     ) else {
         return Vec::new();
     };
@@ -466,6 +505,15 @@ mod tests {
         assert_eq!(oldest_python("==3.12.*"), Some((3, 12)));
         assert_eq!(oldest_python("<3.14"), None);
         assert_eq!(oldest_python(">=3"), None);
+    }
+
+    #[test]
+    fn python_is_a_version_in_text() {
+        let config: Config = toml::from_str("python = \"3.10\"").unwrap();
+        assert_eq!(config.python, Some((3, 10)));
+        assert!(toml::from_str::<Config>("python = 3.10").is_err());
+        assert!(toml::from_str::<Config>("python = \"3\"").is_err());
+        assert_eq!(toml::from_str::<Config>("").unwrap().python, None);
     }
 
     #[test]

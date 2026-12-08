@@ -70,10 +70,16 @@ next: StopIteration? unless 2
 every guard of an item has to hold. the same class can be listed twice with different
 marks and guards, as `int` does
 
-a project supports the pythons its `requires-python` lets in, under `[project]` in
-pyproject.toml, so `>=3.10` keeps `before 3.13` items and `>=3.13` drops them. a project
-without one is taken to support only the newest, and `before` items are left out. an item
-for something raised only since some version needs no guard, as the newest python raises it
+the oldest python a project runs on is the first of these that says:
+
+1. `python = "3.11"` in its configuration
+2. the lower bound of `requires-python`, under `[project]` in pyproject.toml
+3. the python its virtual environment was made from: `venv`, `.venv` or `venv/`, by its
+   `pyvenv.cfg`
+4. the oldest python still getting security fixes, 3.11 as of december 2026
+
+so `>=3.10` keeps `before 3.13` items and `>=3.13` drops them. an item for something
+raised only since some version needs no guard, as the newest python raises it
 
 ```text
 pathlib.Path.resolve: OSError if strict, RuntimeError before 3.13

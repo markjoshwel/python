@@ -102,7 +102,7 @@ pub struct Args {
     pub first: Option<Expr>,
     /// the first argument is a buffer in memory, not a file. linking sets it
     pub memory: bool,
-    /// the oldest python the project supports, from its `requires-python`. linking sets it
+    /// the oldest python the project runs on. linking sets it
     pub python: Option<(u8, u8)>,
     /// classes a check around the call rules out: `ValueError` from `a.relative_to(b)` inside
     /// `if a.is_relative_to(b):`

@@ -12,7 +12,7 @@ use ruff_text_size::TextRange;
 
 use crate::ir::{Bind, Expr, FnKind, Handler, Import, Module, Node, Raised};
 use crate::know::{Kind, kind_of, kind_of_own, kind_of_read};
-use crate::world::World;
+use crate::world::{OLDEST_PYTHON, World};
 
 /// exception classes with their kinds
 type Raises = Vec<(String, Kind)>;
@@ -1125,7 +1125,7 @@ impl<'w> Linker<'w> {
         args.memory = args.first.as_ref().is_some_and(|first| {
             matches!(self.eval(scope, first), Val::ExtInstance(class) if MEMORY.contains(&class.as_str()))
         });
-        args.python = self.world.config.python;
+        args.python = Some(self.world.config.python.unwrap_or(OLDEST_PYTHON));
         let args = &args;
 
         let own = self.own(scope);
