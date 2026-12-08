@@ -1,5 +1,5 @@
 {
-  description = "raiseattention - static exception flow analyser for python";
+  description = "raiseattention: where haven't you caught your exceptions?";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -32,6 +32,19 @@
       # Load workspace from uv.lock
       workspace = uv2nix.lib.workspace.loadWorkspace { workspaceRoot = ./.; };
 
+      # what the python environments hold. the root project is left out of them,
+      # since it's the rust checker and builds with cargo
+      pythonDeps = {
+        libsoulsearching = [ ];
+        libsightseeing = [ ];
+        standardstubber = [ ];
+        pytest = [ ];
+        ruff = [ ];
+        mypy = [ ];
+        basedpyright = [ ];
+        meadoc = [ ];
+      };
+
     in {
       packages = forAllSystems (system:
         let
@@ -51,11 +64,23 @@
             workspaceOverlay
           ]);
           
+          # the checker is rust. the python that's left is the libraries and the miner
+          raiseattention = pkgs.rustPlatform.buildRustPackage {
+            pname = "raiseattention";
+            version = "2026.12.8";
+            src = lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ];
+            };
+            cargoLock.lockFile = ./Cargo.lock;
+            meta.mainProgram = "raiseattention";
+          };
+
         in {
           libsoulsearching = pythonSet.libsoulsearching;
           libsightseeing = pythonSet.libsightseeing;
-          raiseattention = pythonSet.raiseattention;
-          default = pythonSet.raiseattention;
+          inherit raiseattention;
+          default = raiseattention;
         });
 
       devShells = forAllSystems (system:
@@ -71,22 +96,26 @@
             workspaceOverlay
           ]);
           
-          venv = pythonSet.mkVirtualEnv "raiseattention-dev-env" workspace.deps.all;
+          venv = pythonSet.mkVirtualEnv "raiseattention-dev-env" pythonDeps;
           
         in {
           default = pkgs.mkShell {
             name = "raiseattention-dev";
-            packages = [ venv pkgs.uv pkgs.ruff pkgs.mypy pkgs.basedpyright ];
+            packages = [
+              venv pkgs.uv pkgs.ruff pkgs.mypy pkgs.basedpyright
+              pkgs.cargo pkgs.rustc pkgs.clippy pkgs.rustfmt pkgs.maturin
+            ];
             env = {
               UV_PYTHON_DOWNLOADS = "never";
               UV_PYTHON = "${venv}/bin/python";
             };
             shellHook = ''
-              echo "raiseattention dev shell (pure uv2nix)"
+              echo "raiseattention dev shell"
               echo "python: $(python --version)"
               echo ""
               echo "run all tests:"
-              echo "  uv run pytest tests -v"
+              echo "  cargo test"
+              echo "  uv run pytest src/standardstubber/tests -v"
               echo "  uv run pytest src/libsoulsearching/tests -v"
             '';
           };
@@ -168,7 +197,7 @@
             workspaceOverlay
           ]);
           
-          venv = pythonSet.mkVirtualEnv "raiseattention-check-env" workspace.deps.all;
+          venv = pythonSet.mkVirtualEnv "raiseattention-check-env" pythonDeps;
           
         in {
           # unit tests only - integration tests require external tools that don't
@@ -178,7 +207,7 @@
             export XDG_CACHE_HOME=$HOME/.cache
             cp -r ${./.} $HOME/project
             cd $HOME/project
-            ${venv}/bin/python -m pytest tests -v --tb=short
+            ${venv}/bin/python -m pytest src/standardstubber/tests -v --tb=short
             ${venv}/bin/python -m pytest src/libsoulsearching/tests/test_core.py src/libsoulsearching/tests/test_cli.py src/libsoulsearching/tests/test_detectors_edge_cases.py -v --tb=short
             ${venv}/bin/python -m pytest src/libsightseeing/tests -v --tb=short
             touch $out
@@ -198,14 +227,14 @@
             workspaceOverlay
           ]);
 
-          venv = pythonSet.mkVirtualEnv "raiseattention-app-env" workspace.deps.all;
+          venv = pythonSet.mkVirtualEnv "raiseattention-app-env" pythonDeps;
 
            unit-tests-script = pkgs.writeShellScriptBin "unit-tests" ''
               export HOME=$(mktemp -d)
               export XDG_CACHE_HOME=$HOME/.cache
               cp -r ${./.} $HOME/project
               cd $HOME/project
-              ${venv}/bin/python -m pytest tests -v --tb=short
+              ${venv}/bin/python -m pytest src/standardstubber/tests -v --tb=short
               ${venv}/bin/python -m pytest src/libsoulsearching/tests/test_core.py src/libsoulsearching/tests/test_cli.py src/libsoulsearching/tests/test_detectors_edge_cases.py -v --tb=short
               ${venv}/bin/python -m pytest src/libsightseeing/tests -v --tb=short
             '';
@@ -215,13 +244,13 @@
              cp -r ${./.} $HOME/project
              cd $HOME/project
              echo "running ruff check..."
-             ${venv}/bin/python -m ruff check src tests
+             ${venv}/bin/python -m ruff check src
              echo "running ruff format check..."
-             ${venv}/bin/python -m ruff format --check src tests
+             ${venv}/bin/python -m ruff format --check src
              echo "running basedpyright..."
-             ${venv}/bin/python -m basedpyright src/raiseattention src/libsoulsearching/libsoulsearching src/libsightseeing/libsightseeing
+             ${venv}/bin/python -m basedpyright src/standardstubber/standardstubber src/libsoulsearching/libsoulsearching src/libsightseeing/libsightseeing
              echo "running mypy..."
-             ${venv}/bin/python -m mypy src/raiseattention src/libsoulsearching/libsoulsearching src/libsightseeing/libsightseeing
+             ${venv}/bin/python -m mypy src/standardstubber/standardstubber src/libsoulsearching/libsoulsearching src/libsightseeing/libsightseeing
              echo "lint complete"
            '';
 
