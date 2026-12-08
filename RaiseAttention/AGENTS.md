@@ -90,6 +90,10 @@ commands here run from `RaiseAttention/`, not the repository root
 
 - commit messages start with `raiseattention: `, and tags with `raiseattention-`, like
   `raiseattention-2026.12.9-beta.1`
+- after the prefix, commit messages are all lowercase and terse, subject and body, like
+  the prose here. names keep their case: `AGENTS.md`, `ZeroDivisionError`, `PyPI`. the
+  register, from the owner's own: `grassplain: working python emitter, stricter config,
+  tests and ci`, `meta: relicence from unlicense to 0bsd`
 - CI is `.github/workflows/raiseattention.yml` at the repository root, since github only
   reads workflows from there
 - libsightseeing and libsoulsearching used to live in `src/`. libsightseeing is its own

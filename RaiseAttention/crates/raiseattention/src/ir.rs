@@ -22,6 +22,15 @@ pub enum Expr {
     Many(Box<Expr>),
     /// one of what going over the inner expression gives: `x` in `for x in xs`
     Each(Box<Expr>),
+    /// an instance of a builtin class, as a literal or an annotation with its parameters
+    /// says: `{}`, `"text"`, `dict[str, int]`. only `demonic` goes by the class. anywhere
+    /// else it's what's inside, which is what it was before there was a class to it
+    Builtin(String, Box<Expr>),
+    /// a tuple of so many members, each of its own class: `tuple[Path, str]`. `demonic` only
+    Members(Vec<Expr>),
+    /// one member of a container: `b` in `a, b = pair`, `pair[1]`, or any of them for an
+    /// index that isn't written out. `demonic` only
+    Nth(Box<Expr>, Option<i64>),
     Unknown,
 }
 
@@ -47,7 +56,17 @@ impl Expr {
             Expr::Tuple(_) => "(…)".into(),
             Expr::Many(inner) => format!("[{}]", inner.render()),
             Expr::Each(inner) => format!("each of {}", inner.render()),
-            Expr::Unknown => "…".into(),
+            Expr::Builtin(_, inner) => inner.render(),
+            Expr::Members(_) | Expr::Nth(..) | Expr::Unknown => "…".into(),
+        }
+    }
+
+    /// whether name resolution outside `demonic` can make nothing of it
+    pub fn unknown(&self) -> bool {
+        match self {
+            Expr::Unknown | Expr::Members(_) | Expr::Nth(..) => true,
+            Expr::Builtin(_, inner) => inner.unknown(),
+            _ => false,
         }
     }
 }
@@ -77,6 +96,9 @@ pub enum Bind {
     ClsOf(u32),
     /// bound, but to nothing we can follow: a bare parameter, a loop variable
     Opaque,
+    /// a name unpacking bound, `a` in `a, b = pair`: opaque, but for `demonic`, which
+    /// follows it to its member
+    Unpacked(Expr),
 }
 
 /// whether a keyword argument's value is known to be truthy or falsy
@@ -108,6 +130,9 @@ pub struct Args {
     /// classes a check around the call rules out: `ValueError` from `a.relative_to(b)` inside
     /// `if a.is_relative_to(b):`
     pub checked: Vec<String>,
+    /// classes a check around the call rules out, that only `demonic` goes by: `IndexError`
+    /// from `xs.pop()` inside `if xs:`
+    pub guarded: Vec<String>,
     /// there are arguments, and every one, keywords too, is a literal or an ALL_CAPS constant
     pub constants: bool,
 }
@@ -179,6 +204,28 @@ pub enum Node {
     /// is the module's whole dotted name, not only the name it binds
     Import {
         import: Import,
+        at: TextRange,
+        statement: TextRange,
+    },
+    /// something python does that isn't a call in the source but can raise like one:
+    /// `xs[i]`, `a / b`, unpacking, `str(x)` of an object of the project's. only `demonic`
+    /// hears of these
+    Op {
+        /// what it's done to, whose class may have a method of its own for it
+        operand: Expr,
+        /// the operand's method it runs, the first of these its class has: `__getitem__`
+        methods: Vec<String>,
+        /// what it raises when the operand's class has no method for it that's known
+        raises: Vec<String>,
+        /// what the checks around it rule out, whatever the method
+        checked: Vec<String>,
+        /// how many names it unpacks into, so a tuple known to be that long can't fail
+        unpacks: Option<usize>,
+        /// the index it reads, if it's written out, so a tuple known to be that long can't
+        /// fail
+        index: Option<i64>,
+        /// how it reads: `xs[…]`, `a / b`
+        what: String,
         at: TextRange,
         statement: TextRange,
     },

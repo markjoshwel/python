@@ -1,0 +1,5 @@
+[tool.raiseattention]
+level = "demonic"
+
+[tool.raiseattention.raises]
+"vendor.known" = "-"

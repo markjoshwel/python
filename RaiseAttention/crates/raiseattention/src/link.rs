@@ -11,7 +11,7 @@ use std::rc::Rc;
 use ruff_text_size::TextRange;
 
 use crate::ir::{Bind, Check, Expr, FnKind, Handler, Import, Module, Node, Raised};
-use crate::know::{Kind, kind_of, kind_of_own, kind_of_read};
+use crate::know::{Kind, Level, kind_of, kind_of_own, kind_of_read};
 use crate::world::{OLDEST_PYTHON, World};
 
 /// exception classes with their kinds
@@ -39,8 +39,13 @@ enum Val {
     /// something outside the project, by its dotted name
     Ext(String),
     ExtInstance(String),
-    /// a container of these, as an annotation says
-    Many(Box<Val>),
+    /// a container of these, as an annotation says, and its class, if it's a builtin one
+    /// and the place is `demonic`
+    Many(Box<Val>, Option<String>),
+    /// a tuple of so many members. `demonic` only
+    Members(Vec<Val>),
+    /// a dict of these keys to these values. `demonic` only
+    Mapping(Box<Val>, Box<Val>),
     /// `super()` in a method of this class
     Super(ClassRef),
     Unknown,
@@ -63,7 +68,19 @@ pub struct Origin {
     pub statement: TextRange,
     /// how the place reads: `json.loads()`, `raise`
     pub what: String,
+    /// what would let it be seen into, where `demonic` can't
+    pub hint: Option<String>,
 }
+
+/// what an op says of the length of what it's done to
+#[derive(Clone, Copy)]
+struct Length {
+    unpacks: Option<usize>,
+    index: Option<i64>,
+}
+
+/// what `demonic` calls whatever comes out of a call it can't see into
+pub const UNKNOWN: &str = "Unknown";
 
 /// the origin of everything that happens inside installed code, which nobody's shown
 pub const ELSEWHERE: u32 = u32::MAX;
@@ -235,6 +252,8 @@ pub struct Linker<'w> {
     /// origins of the project's calls to a function, not a method of some object, given
     /// only constants: `randint(1, 10)`
     pub constants: HashSet<u32>,
+    /// which of the project's modules are `demonic`
+    demonic: Vec<bool>,
 }
 
 impl<'w> Linker<'w> {
@@ -258,7 +277,12 @@ impl<'w> Linker<'w> {
             unplaced: Vec::new(),
             silent: Vec::new(),
             constants: HashSet::new(),
+            demonic: Vec::new(),
         };
+
+        linker.demonic = (0..linker.world.own)
+            .map(|module| linker.world.level(&linker.world.modules[module]) == Level::Demonic)
+            .collect();
 
         let mut queue = VecDeque::new();
         for module in 0..linker.world.own as u32 {
@@ -378,6 +402,14 @@ impl<'w> Linker<'w> {
         (function.module as usize) < self.world.own
     }
 
+    /// whether code in this function is read at `demonic`
+    fn demonic(&self, scope: FnRef) -> bool {
+        self.demonic
+            .get(scope.module as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+
     // names
 
     /// what a name means in a function: its own, an enclosing function's, the module's or a builtin
@@ -404,10 +436,22 @@ impl<'w> Linker<'w> {
                     return Val::Unknown;
                 }
 
-                let found = binds
-                    .iter()
-                    .map(|bind| self.bound(key.0, bind))
-                    .find(|value| *value != Val::Unknown);
+                let found = match self.demonic(key.0) {
+                    // a guess at which binding it is won't do: every one has to say the same
+                    true => {
+                        let values: Vec<Val> =
+                            binds.iter().map(|bind| self.bound(key.0, bind)).collect();
+                        values
+                            .into_iter()
+                            .map(Some)
+                            .reduce(|a, b| agree(a?, b?))
+                            .flatten()
+                    }
+                    false => binds
+                        .iter()
+                        .map(|bind| self.bound(key.0, bind))
+                        .find(|value| *value != Val::Unknown),
+                };
                 self.busy.remove(&key);
 
                 if let Some(found) = &found {
@@ -424,11 +468,15 @@ impl<'w> Linker<'w> {
 
     fn bound(&mut self, scope: FnRef, bind: &Bind) -> Val {
         match bind {
-            Bind::Annot(annotation) => instance(self.eval(scope, annotation)),
+            Bind::Annot(annotation) => match self.eval(scope, annotation) {
+                // `dict[str, int]` is an instance already
+                Val::ExtInstance(class) if self.demonic(scope) => Val::ExtInstance(class),
+                class => instance(class),
+            },
             Bind::Value(value) => self.eval(scope, value),
             // a `@contextmanager` is written as giving a Generator[X], and entering it gives X
             Bind::Enter(value) => match self.eval(scope, value) {
-                Val::Many(each) => *each,
+                Val::Many(each, _) => *each,
                 value => value,
             },
             Bind::Func(index) => Val::Func(FnRef {
@@ -449,6 +497,8 @@ impl<'w> Linker<'w> {
                 index: *index,
             }),
             Bind::Opaque => Val::Unknown,
+            Bind::Unpacked(member) if self.demonic(scope) => self.eval(scope, member),
+            Bind::Unpacked(_) => Val::Unknown,
         }
     }
 
@@ -462,8 +512,9 @@ impl<'w> Linker<'w> {
             Expr::Name(name) => self.lookup(scope, name),
             Expr::Attr(base, name) => {
                 let base = self.eval(scope, base);
-                self.attr(base, name)
+                self.attr(base, name, self.demonic(scope))
             }
+            Expr::Call(callee) if let Some(value) = self.member_of(scope, callee) => value,
             Expr::Call(callee) => {
                 let class = self.module(scope.module).funcs[scope.index as usize].class;
                 match (self.eval(scope, callee), class) {
@@ -471,26 +522,91 @@ impl<'w> Linker<'w> {
                         module: scope.module,
                         index: class,
                     }),
-                    (callee, _) => self.result(callee),
+                    (callee, _) => self.result(callee, self.demonic(scope)),
                 }
             }
             Expr::Many(class) => {
                 let each = instance(self.eval(scope, class));
-                Val::Many(Box::new(each))
+                Val::Many(Box::new(each), None)
             }
             Expr::Each(values) => match self.eval(scope, values) {
-                Val::Many(each) => *each,
+                Val::Many(each, _) => *each,
+                Val::Mapping(key, _) => *key,
                 _ => Val::Unknown,
             },
-            Expr::Tuple(_) | Expr::Unknown => Val::Unknown,
+
+            // what only `demonic` goes by. anywhere else they're what they were before
+            Expr::Builtin(class, inner) => match (self.eval(scope, inner), self.demonic(scope)) {
+                (Val::Many(each, _), true) => Val::Many(each, Some(class.clone())),
+                (Val::Members(mut pair), true) if class == "dict" && pair.len() == 2 => {
+                    let value = pair.pop().unwrap_or(Val::Unknown);
+                    let key = pair.pop().unwrap_or(Val::Unknown);
+                    Val::Mapping(Box::new(key), Box::new(value))
+                }
+                (members @ Val::Members(_), true) => members,
+                (_, true) => Val::ExtInstance(class.clone()),
+                (value, false) => value,
+            },
+            Expr::Members(members) if self.demonic(scope) => Val::Members(
+                members
+                    .iter()
+                    .map(|member| instance(self.eval(scope, member)))
+                    .collect(),
+            ),
+            Expr::Tuple(members) if self.demonic(scope) => Val::Members(
+                members
+                    .iter()
+                    .map(|member| self.eval(scope, member))
+                    .collect(),
+            ),
+            Expr::Nth(values, index) if self.demonic(scope) => match self.eval(scope, values) {
+                Val::Members(mut members) => {
+                    let length = members.len() as i64;
+                    match index.map(|index| if index < 0 { index + length } else { index }) {
+                        Some(index) if (0..length).contains(&index) => {
+                            members.swap_remove(index as usize)
+                        }
+                        _ => Val::Unknown,
+                    }
+                }
+                // a list's members are all one class
+                Val::Many(each, _) => *each,
+                Val::Mapping(_, value) => *value,
+                _ => Val::Unknown,
+            },
+            Expr::Members(_) | Expr::Nth(..) | Expr::Tuple(_) | Expr::Unknown => Val::Unknown,
         };
 
         self.depth -= 1;
         value
     }
 
+    /// what a method of a builtin container gives of what's in it, at `demonic`:
+    /// `xs.pop()` is one of xs, `d.get(key)` one of d's values, `d.items()` its pairs
+    fn member_of(&mut self, scope: FnRef, callee: &Expr) -> Option<Val> {
+        let Expr::Attr(base, method) = callee else {
+            return None;
+        };
+        if !self.demonic(scope) {
+            return None;
+        }
+
+        match (self.eval(scope, base), method.as_str()) {
+            (Val::Many(each, Some(_)), "pop") => Some(*each),
+            (many @ Val::Many(_, Some(_)), "copy") => Some(many),
+            (Val::Mapping(_, value), "get" | "pop" | "setdefault") => Some(*value),
+            (Val::Mapping(key, _), "keys") => Some(Val::Many(key, None)),
+            (Val::Mapping(_, value), "values") => Some(Val::Many(value, None)),
+            (Val::Mapping(key, value), "items") => {
+                Some(Val::Many(Box::new(Val::Members(vec![*key, *value])), None))
+            }
+            (mapping @ Val::Mapping(..), "copy") => Some(mapping),
+            _ => None,
+        }
+    }
+
     /// what calling something gives back
-    fn result(&mut self, callee: Val) -> Val {
+    fn result(&mut self, callee: Val, demonic: bool) -> Val {
         match callee {
             Val::Class(class) => Val::Instance(class),
 
@@ -514,8 +630,8 @@ impl<'w> Linker<'w> {
                 }
             }
 
-            Val::Ext(name) => match self.world.know.returns(&name) {
-                Some(class) => Val::ExtInstance(class.into()),
+            Val::Ext(name) => match self.world.know.returns_at(&name, demonic) {
+                Some(class) => written(class),
                 None => Val::ExtInstance(name),
             },
 
@@ -523,7 +639,15 @@ impl<'w> Linker<'w> {
         }
     }
 
-    fn attr(&mut self, base: Val, name: &str) -> Val {
+    fn attr(&mut self, base: Val, name: &str, demonic: bool) -> Val {
+        // a builtin container's methods are its class's
+        let base = match base {
+            Val::Many(_, Some(class)) => Val::ExtInstance(class),
+            Val::Members(_) => Val::ExtInstance("tuple".into()),
+            Val::Mapping(..) => Val::ExtInstance("dict".into()),
+            base => base,
+        };
+
         match base {
             Val::Module(module) => self.member(module, name),
 
@@ -534,7 +658,7 @@ impl<'w> Linker<'w> {
 
                     // reading a property gives what calling it would
                     if property && matches!(base, Val::Instance(_)) {
-                        self.result(Val::Func(method))
+                        self.result(Val::Func(method), demonic)
                     } else {
                         Val::Func(method)
                     }
@@ -547,8 +671,8 @@ impl<'w> Linker<'w> {
             Val::Ext(base) | Val::ExtInstance(base) => {
                 let name = format!("{base}.{name}");
 
-                match self.world.know.attribute(&name) {
-                    Some(class) => Val::ExtInstance(class.into()),
+                match self.world.know.attribute_at(&name, demonic) {
+                    Some(class) => written(class),
                     None => Val::Ext(name),
                 }
             }
@@ -575,7 +699,9 @@ impl<'w> Linker<'w> {
                 Val::Unknown
             }
 
-            Val::Func(_) | Val::Many(_) | Val::Unknown => Val::Unknown,
+            Val::Func(_) | Val::Many(..) | Val::Members(_) | Val::Mapping(..) | Val::Unknown => {
+                Val::Unknown
+            }
         }
     }
 
@@ -649,7 +775,7 @@ impl<'w> Linker<'w> {
             if let Some(binds) = found.attrs.get(name) {
                 let (scope, bind) = binds
                     .iter()
-                    .find(|(_, bind)| *bind != Bind::Opaque)
+                    .find(|(_, bind)| !matches!(bind, Bind::Opaque | Bind::Unpacked(_)))
                     .unwrap_or(&binds[0]);
                 return Found::Attr(
                     FnRef {
@@ -792,7 +918,7 @@ impl<'w> Linker<'w> {
             binds.is_some_and(|binds| {
                 binds
                     .iter()
-                    .all(|bind| matches!(bind, Bind::Opaque | Bind::Annot(_)))
+                    .all(|bind| matches!(bind, Bind::Opaque | Bind::Unpacked(_) | Bind::Annot(_)))
             })
         };
 
@@ -970,6 +1096,7 @@ impl<'w> Linker<'w> {
             at,
             statement,
             what,
+            hint: None,
         });
         self.origins.len() as u32 - 1
     }
@@ -987,7 +1114,23 @@ impl<'w> Linker<'w> {
                     implicit,
                     callbacks,
                 } => {
-                    let (mut targets, raises) = self.call(scope, callee, args, *implicit);
+                    let demonic = self.demonic(scope);
+                    let entered = matches!(callee, Expr::Attr(_, method) if method == "__enter__");
+
+                    // at `demonic`, the op of `x[key]` says what it raises, and `with` is told
+                    // once, where it's entered
+                    if demonic && *implicit && !entered {
+                        continue;
+                    }
+
+                    let (mut targets, mut raises) = self.call(scope, callee, args, *implicit);
+                    let hint = match demonic {
+                        true => self.unseen(scope, callee, *implicit),
+                        false => None,
+                    };
+                    if hint.is_some() {
+                        raises.push((UNKNOWN.into(), Kind::Maybe));
+                    }
 
                     if self.own(scope) && !implicit {
                         let placed = !matches!(self.eval(scope, callee), Val::Unknown)
@@ -1031,12 +1174,20 @@ impl<'w> Linker<'w> {
                         };
 
                         let origin = self.origin(scope, *at, *statement, what);
+                        if let Some(origin) = self.origins.get_mut(origin as usize) {
+                            origin.hint = hint;
+                        }
 
                         let function = match callee {
                             Expr::Name(_) => true,
                             Expr::Attr(base, _) => !matches!(
                                 self.eval(scope, base),
-                                Val::Instance(_) | Val::ExtInstance(_) | Val::Unknown
+                                Val::Instance(_)
+                                    | Val::ExtInstance(_)
+                                    | Val::Unknown
+                                    | Val::Many(_, Some(_))
+                                    | Val::Members(_)
+                                    | Val::Mapping(..)
                             ),
                             _ => false,
                         };
@@ -1145,6 +1296,37 @@ impl<'w> Linker<'w> {
                     body: self.nodes(scope, body),
                 }),
 
+                Node::Op {
+                    operand,
+                    methods,
+                    raises,
+                    checked,
+                    unpacks,
+                    index,
+                    what,
+                    at,
+                    statement,
+                } => {
+                    if !self.demonic(scope) {
+                        continue;
+                    }
+
+                    let length = Length {
+                        unpacks: *unpacks,
+                        index: *index,
+                    };
+                    let (targets, raises) =
+                        self.op(scope, operand, methods, raises, checked, length);
+                    if !targets.is_empty() || !raises.is_empty() {
+                        let origin = self.origin(scope, *at, *statement, what.clone());
+                        linked.push(Linked::Call {
+                            targets,
+                            raises,
+                            origin,
+                        });
+                    }
+                }
+
                 Node::Import {
                     import,
                     at,
@@ -1185,15 +1367,17 @@ impl<'w> Linker<'w> {
         let args = &args;
 
         let own = self.own(scope);
+        let demonic = self.demonic(scope);
         let known = |linker: &Linker, name: &str| -> Option<Vec<(String, Kind)>> {
             let mut raises: Vec<(String, Kind)> = Vec::new();
 
             for raise in linker
                 .world
                 .know
-                .raises(name)?
+                .raises_at(name, demonic)?
                 .iter()
                 .filter(|raise| raise.applies(args) && !args.checked.contains(&raise.class))
+                .filter(|raise| !(demonic && args.guarded.contains(&raise.class)))
             {
                 // an entry may say a generic class is the world's fault, as int()'s ValueError is
                 // when the project parses its input. inside installed code that's not ours to say
@@ -1288,6 +1472,165 @@ impl<'w> Linker<'w> {
         }
 
         (targets, raises)
+    }
+
+    /// what `demonic` can't see of a call, and so what would let it: None if it sees all
+    /// there is to it
+    fn unseen(&mut self, scope: FnRef, callee: &Expr, implicit: bool) -> Option<String> {
+        let say =
+            |name: &str| format!("nothing is known of what {name} raises: say it in a .pyras file");
+
+        // `with manager():` of a function of the project's, or one the knowledge knows, is
+        // seen into where it's called
+        if implicit
+            && let Expr::Attr(manager, _) = callee
+            && let Expr::Call(function) = manager.as_ref()
+            && let Val::Func(_) = self.eval(scope, function)
+        {
+            return None;
+        }
+
+        match self.eval(scope, callee) {
+            Val::Class(class) | Val::Instance(class) => {
+                let method = match self.eval(scope, callee) {
+                    Val::Class(_) => "__init__",
+                    _ => "__call__",
+                };
+                match self.find(class, method) {
+                    Found::Ext(base) if !self.seen(&base) => Some(say(&base)),
+                    _ => None,
+                }
+            }
+            Val::Ext(name) | Val::ExtInstance(name) if !self.seen(&name) => Some(say(&name)),
+            Val::Unknown => Some(match callee {
+                Expr::Attr(base, method) => match (base.as_ref(), self.eval(scope, base)) {
+                    (Expr::Call(function), Val::Unknown) => format!(
+                        "nothing says what {}() returns: annotate its return",
+                        function.render()
+                    ),
+                    (base, Val::Unknown) => {
+                        format!("nothing says what {} is: annotate it", base.render())
+                    }
+                    (base, _) => format!(
+                        "nothing is known of {}.{method}: say it in a .pyras file",
+                        base.render()
+                    ),
+                },
+                Expr::Name(name) => {
+                    let handed = self.module(scope.module).funcs[scope.index as usize]
+                        .locals
+                        .get(name)
+                        .is_some_and(|binds| {
+                            binds
+                                .iter()
+                                .all(|bind| matches!(bind, Bind::Opaque | Bind::Annot(_)))
+                        });
+                    match handed {
+                        true => format!("{name} is handed in, so it could raise anything"),
+                        false => format!("nothing says what {name} is: annotate it"),
+                    }
+                }
+                callee => format!("nothing says what {} is", callee.render()),
+            }),
+            _ => None,
+        }
+    }
+
+    /// whether what something installed raises is known, or it's an exception class or one
+    /// of its methods, which raise nothing worth telling
+    fn seen(&self, name: &str) -> bool {
+        let know = &self.world.know;
+        if know.raises_at(name, true).is_some() {
+            return true;
+        }
+
+        let exception = |class: &str| class == "BaseException" || know.bases(class).is_some();
+        exception(name)
+            || name
+                .rsplit_once('.')
+                .is_some_and(|(class, method)| method.starts_with("__") && exception(class))
+    }
+
+    /// what something python does raises, at `demonic`: what the operand's own method does,
+    /// if it's the project's, or what the knowledge says the method of its class does, or
+    /// else what the op raises of itself. less what the checks around it rule out
+    fn op(
+        &mut self,
+        scope: FnRef,
+        operand: &Expr,
+        methods: &[String],
+        raises: &[String],
+        checked: &[String],
+        length: Length,
+    ) -> (Vec<FnRef>, Raises) {
+        let value = self.eval(scope, operand);
+
+        // a tuple exactly as long as the names it's unpacked into, or long enough for the
+        // index written
+        if let Val::Members(members) = &value {
+            let members = members.len() as i64;
+            let fits = length.unpacks.is_some_and(|names| names as i64 == members)
+                || length
+                    .index
+                    .is_some_and(|index| (-members..members).contains(&index));
+            if fits {
+                return (Vec::new(), Vec::new());
+            }
+        }
+
+        let mut class = match &value {
+            Val::Ext(name) | Val::ExtInstance(name) | Val::Many(_, Some(name)) => {
+                Some(name.clone())
+            }
+            Val::Members(_) => Some("tuple".into()),
+            Val::Mapping(..) => Some("dict".into()),
+            _ => None,
+        };
+
+        if let Val::Instance(instance) = value {
+            for method in methods {
+                match self.find(instance, method) {
+                    Found::Method(function) => {
+                        return (self.overrides(instance, function, method), Vec::new());
+                    }
+                    Found::Ext(base) => {
+                        class = Some(base);
+                        break;
+                    }
+                    Found::Attr(..) | Found::Nothing => {}
+                }
+            }
+        }
+
+        let args = crate::ir::Args {
+            python: Some(self.world.config.python.unwrap_or(OLDEST_PYTHON)),
+            ..crate::ir::Args::default()
+        };
+        let known = class.and_then(|class| {
+            methods.iter().find_map(|method| {
+                self.world
+                    .know
+                    .raises_at(&format!("{class}.{method}"), true)
+            })
+        });
+
+        let raised: Raises = match known {
+            Some(known) => known
+                .iter()
+                .filter(|raise| raise.applies(&args))
+                .filter_map(|raise| Some((raise.class.clone(), raise.kind()?)))
+                .collect(),
+            None => raises
+                .iter()
+                .filter_map(|class| Some((class.clone(), kind_of(class)?)))
+                .collect(),
+        };
+
+        let raised = raised
+            .into_iter()
+            .filter(|(class, _)| !checked.contains(class))
+            .collect();
+        (Vec::new(), raised)
     }
 
     /// what a lazy import does where it happens: run the bodies of the project's modules
@@ -1417,8 +1760,50 @@ fn instance(class: Val) -> Val {
     match class {
         Val::Class(class) => Val::Instance(class),
         Val::Ext(name) => Val::ExtInstance(name),
-        Val::Many(each) => Val::Many(each),
+        Val::Many(each, class) => Val::Many(each, class),
+        members @ (Val::Members(_) | Val::Mapping(..)) => members,
         _ => Val::Unknown,
+    }
+}
+
+/// what two bindings of one name say it is, if they say the same
+fn agree(a: Val, b: Val) -> Option<Val> {
+    match (a, b) {
+        (a, b) if a == b => Some(a),
+        // `xs = []` and `xs: list[str]` are both lists
+        (Val::ExtInstance(class), many @ Val::Many(_, Some(_)))
+        | (many @ Val::Many(_, Some(_)), Val::ExtInstance(class))
+            if matches!(&many, Val::Many(_, Some(other)) if *other == class) =>
+        {
+            Some(many)
+        }
+        _ => None,
+    }
+}
+
+/// a class as the knowledge writes it, with what's in it: `list[str]`, `tuple[str, str]`,
+/// `tuple[str, ...]`
+fn written(class: &str) -> Val {
+    let Some((outer, inner)) = class
+        .strip_suffix(']')
+        .and_then(|class| class.split_once('['))
+    else {
+        return Val::ExtInstance(class.into());
+    };
+
+    let members: Vec<&str> = inner.split(',').map(str::trim).collect();
+    match (outer, &members[..]) {
+        (outer, [each, "..."]) | (outer @ ("list" | "set" | "frozenset"), [each]) => Val::Many(
+            Box::new(Val::ExtInstance((*each).into())),
+            Some(outer.into()),
+        ),
+        ("tuple", members) => Val::Members(
+            members
+                .iter()
+                .map(|member| Val::ExtInstance((*member).into()))
+                .collect(),
+        ),
+        (outer, _) => Val::ExtInstance(outer.into()),
     }
 }
 

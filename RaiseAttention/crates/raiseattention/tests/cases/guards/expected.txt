@@ -1,0 +1,13 @@
+guards.py:108:22: uncaught IndexError? from queue.pop()
+    gets out through undone()
+guards.py:115:16: uncaught ValueError? from int()
+    gets out through digits()
+guards.py:122:16: uncaught IndexError? from xs[…]
+    gets out through below()
+guards.py:129:16: uncaught ZeroDivisionError? from 1 / total
+    gets out through rebound()
+guards.py:136:9: uncaught ValueError? from unpacking into left, right
+    gets out through grown()
+guards.py:143:16: uncaught IndexError? from ys[…]
+    gets out through another()
+6 places let exceptions out uncaught

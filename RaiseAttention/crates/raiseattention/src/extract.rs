@@ -40,8 +40,11 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         class: None,
         caught: Vec::new(),
         facts: Vec::new(),
+        fleeting: Vec::new(),
+        nesting: 0,
         statement: TextRange::default(),
         lazy: HashMap::new(),
+        source: &source,
     };
 
     if let ast::Mod::Module(tree) = parsed.syntax() {
@@ -182,8 +185,14 @@ struct Walker<'a> {
     statement: TextRange,
     /// what the checks around the code being walked make sure of
     facts: Vec<Fact>,
+    /// what a check made sure of that the block it guards undoes, which holds up to and in
+    /// the statement that undoes it: `xs.pop()` in `if xs:`. only `demonic` goes by these
+    fleeting: Vec<(u32, Fact)>,
+    /// how many blocks deep the walk is, which is how long a fleeting fact lasts
+    nesting: u32,
     /// names the module binds with `lazy import`, and what each imports when it's first used
     lazy: HashMap<String, Import>,
+    source: &'a str,
 }
 
 impl Walker<'_> {
@@ -252,7 +261,41 @@ impl Walker<'_> {
                 self.bind_opaque(&pair.elts[0]);
                 self.bind_each(&pair.elts[1], &call.arguments.args[0]);
             }
+            // `for a, b in zip(xs, ys)`
+            (ast::Expr::Tuple(tuple), ast::Expr::Call(call))
+                if matches!(call.func.as_ref(), ast::Expr::Name(name) if name.id.as_str() == "zip")
+                    && call.arguments.args.len() == tuple.elts.len()
+                    && !call.arguments.args.iter().any(ast::Expr::is_starred_expr) =>
+            {
+                for (target, values) in tuple.elts.iter().zip(&call.arguments.args) {
+                    match target {
+                        ast::Expr::Name(name) => {
+                            let each = Expr::Each(Box::new(lower(values)));
+                            self.bind(&name.id, Bind::Unpacked(each));
+                        }
+                        target => self.bind_opaque(target),
+                    }
+                }
+            }
+            (ast::Expr::Tuple(tuple), values) => {
+                self.unpack(&tuple.elts, Expr::Each(Box::new(lower(values))))
+            }
             (target, _) => self.bind_opaque(target),
+        }
+    }
+
+    /// bind each name a tuple is unpacked into to its member, for `demonic`
+    fn unpack(&mut self, targets: &[ast::Expr], value: Expr) {
+        let starred = targets.iter().position(ast::Expr::is_starred_expr);
+
+        for (index, target) in targets.iter().enumerate() {
+            match target {
+                ast::Expr::Name(name) if starred.is_none_or(|starred| index < starred) => {
+                    let member = Expr::Nth(Box::new(value.clone()), Some(index as i64));
+                    self.bind(&name.id, Bind::Unpacked(member));
+                }
+                target => self.bind_opaque(target),
+            }
         }
     }
 
@@ -274,6 +317,12 @@ impl Walker<'_> {
                         .push((self.current, bind));
                 }
             }
+
+            ast::Expr::Tuple(ast::ExprTuple { elts, .. })
+            | ast::Expr::List(ast::ExprList { elts, .. }) => match bind {
+                Bind::Value(value) => self.unpack(elts, value),
+                _ => self.bind_opaque(target),
+            },
 
             _ => self.bind_opaque(target),
         }
@@ -346,10 +395,129 @@ impl Walker<'_> {
         Expressions { walker: self, out }.visit_expr(expression);
     }
 
+    /// how a piece of the source reads in a message: on one line, and not too long
+    fn shown(&self, range: TextRange) -> String {
+        let text = self.source.get(range.to_std_range()).unwrap_or("…");
+        let text: Vec<&str> = text.split_whitespace().collect();
+        let text = text.join(" ");
+
+        match text.char_indices().nth(40) {
+            Some((end, _)) => format!("{}…", &text[..end]),
+            None => text,
+        }
+    }
+
+    /// something python does that may raise, for `demonic`. installed code's aren't noted,
+    /// since it's never told of
+    #[allow(clippy::too_many_arguments)]
+    fn op(
+        &self,
+        out: &mut Vec<Node>,
+        operand: Expr,
+        methods: &[&str],
+        raises: &[&str],
+        checked: Vec<String>,
+        what: String,
+        at: TextRange,
+    ) {
+        if self.external {
+            return;
+        }
+
+        out.push(Node::Op {
+            operand,
+            methods: methods.iter().map(|method| method.to_string()).collect(),
+            raises: raises.iter().map(|class| class.to_string()).collect(),
+            checked,
+            unpacks: None,
+            index: None,
+            what,
+            at,
+            statement: self.statement,
+        });
+    }
+
+    /// going over something: its class's `__iter__` and `__next__`, for `demonic`
+    fn iterate(&self, out: &mut Vec<Node>, values: &ast::Expr) {
+        let shown = self.shown(values.range());
+        for method in ["__iter__", "__next__"] {
+            let what = format!("{shown}.{method}()");
+            self.op(
+                out,
+                lower(values),
+                &[method],
+                &[],
+                Vec::new(),
+                what,
+                values.range(),
+            );
+        }
+    }
+
+    /// unpacking into names, which fails unless what's unpacked is as long as they need:
+    /// `a, b = pair`. `value` is what's unpacked, or each of it in a loop, and `length` how
+    /// long it's known to be from how it's written
+    fn unpacking(
+        &self,
+        out: &mut Vec<Node>,
+        targets: &ast::Expr,
+        value: Expr,
+        written: Option<&ast::Expr>,
+        length: Option<usize>,
+    ) {
+        let (ast::Expr::Tuple(ast::ExprTuple { elts, .. })
+        | ast::Expr::List(ast::ExprList { elts, .. })) = targets
+        else {
+            return;
+        };
+
+        let starred = elts.iter().any(ast::Expr::is_starred_expr);
+        let needed = elts.len() - usize::from(starred);
+        let facts = self.known();
+        let named = written.and_then(text);
+        let exactly = named
+            .as_ref()
+            .and_then(|name| exactly(name, &facts))
+            .or(length);
+        let least = named.as_ref().map_or(0, |name| at_least(name, &facts)) as usize;
+
+        let fits = match starred {
+            false => exactly == Some(needed),
+            true => needed == 0 || least >= needed || length.is_some_and(|length| length >= needed),
+        };
+        let checked = match fits {
+            true => vec!["ValueError".to_string()],
+            false => Vec::new(),
+        };
+
+        let what = format!("unpacking into {}", self.shown(targets.range()));
+        let mut node = Vec::new();
+        self.op(
+            &mut node,
+            value,
+            &[],
+            &["ValueError"],
+            checked,
+            what,
+            targets.range(),
+        );
+        if let Some(Node::Op { unpacks, .. }) = node.first_mut() {
+            *unpacks = (!starred).then_some(needed);
+        }
+        out.extend(node);
+    }
+
     fn statements(&mut self, body: &[Stmt], out: &mut Vec<Node>) {
         let depth = self.facts.len();
+        self.nesting += 1;
 
         for (index, statement) in body.iter().enumerate() {
+            // what the statement before undid no longer holds
+            if index > 0 && !self.fleeting.is_empty() {
+                let before = Touches::of_statements(&body[index - 1..index]);
+                self.fleeting.retain(|(_, fact)| before.keeps(fact));
+            }
+
             self.statement(statement, out);
 
             // `if not a.is_relative_to(b): return` makes sure of it for the rest of the block
@@ -362,8 +530,7 @@ impl Walker<'_> {
             {
                 let rest = Touches::of_statements(&body[index + 1..]);
                 let facts = self.made_sure(&stmt.test, false);
-                self.facts
-                    .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
+                self.hold(facts, &rest, self.nesting);
             }
 
             // `paths = sorted(base.glob("*"))`: what the value is, for the rest of the block
@@ -391,6 +558,26 @@ impl Walker<'_> {
         }
 
         self.facts.truncate(depth);
+        let nesting = self.nesting;
+        self.fleeting.retain(|(level, _)| *level < nesting);
+        self.nesting -= 1;
+    }
+
+    /// add what a check made sure of: what the code it guards keeps for good, and what it
+    /// undoes for `demonic`, up to the statement that undoes it
+    fn hold(&mut self, facts: Vec<Fact>, code: &Touches, nesting: u32) {
+        for fact in facts {
+            match code.keeps(&fact) {
+                true => self.facts.push(fact),
+                false => self.fleeting.push((nesting, fact)),
+            }
+        }
+    }
+
+    /// what's known where code is walked, fleeting facts too, for `demonic`'s checks
+    fn known(&self) -> Vec<Fact> {
+        let fleeting = self.fleeting.iter().map(|(_, fact)| fact.clone());
+        self.facts.iter().cloned().chain(fleeting).collect()
     }
 
     /// what a test coming out as `truth` makes sure of, and what that says of what's known.
@@ -421,8 +608,7 @@ impl Walker<'_> {
         let touches = Touches::of_statements(body);
 
         let facts = self.made_sure(test, truth);
-        self.facts
-            .extend(facts.into_iter().filter(|fact| touches.keeps(fact)));
+        self.hold(facts, &touches, self.nesting + 1);
 
         self.statements(body, out);
         self.facts.truncate(depth);
@@ -440,6 +626,14 @@ impl Walker<'_> {
 
                 for target in &assign.targets {
                     self.expression_targets(target, out);
+                    let length = written_length(&assign.value);
+                    self.unpacking(
+                        out,
+                        target,
+                        lower(&assign.value),
+                        Some(&assign.value),
+                        length,
+                    );
                     self.assign(target, Bind::Value(lower(&assign.value)));
                 }
             }
@@ -466,11 +660,27 @@ impl Walker<'_> {
             Stmt::AugAssign(assign) => {
                 self.expression(&assign.target, out);
                 self.expression(&assign.value, out);
+
+                // `counts[key] += 1` reads it before it writes it
+                if let ast::Expr::Subscript(subscript) = assign.target.as_ref() {
+                    self.item(out, subscript, "__getitem__");
+                    self.item(out, subscript, "__setitem__");
+                }
+                self.arithmetic(
+                    out,
+                    &assign.target,
+                    assign.op,
+                    &assign.value,
+                    assign.range(),
+                );
             }
 
             Stmt::For(stmt) => {
                 self.statement = stmt.iter.range();
                 self.expression(&stmt.iter, out);
+                self.iterate(out, &stmt.iter);
+                let each = Expr::Each(Box::new(lower(&stmt.iter)));
+                self.unpacking(out, &stmt.target, each, None, each_length(&stmt.iter));
                 self.bind_each(&stmt.target, &stmt.iter);
 
                 // `for path in base.glob("*")`: each path is under base. what's known of what's
@@ -488,6 +698,8 @@ impl Walker<'_> {
                         .into_iter()
                         .filter(|fact| body.keeps(fact)),
                 );
+                // the body goes round again, after whatever undid them
+                self.fleeting.retain(|(_, fact)| body.keeps(fact));
                 self.statements(&stmt.body, out);
                 self.facts.truncate(depth);
 
@@ -497,6 +709,8 @@ impl Walker<'_> {
             Stmt::While(stmt) => {
                 self.statement = stmt.test.range();
                 self.expression(&stmt.test, out);
+                let body = Touches::of_statements(&stmt.body);
+                self.fleeting.retain(|(_, fact)| body.keeps(fact));
                 self.guarded(&stmt.test, true, &stmt.body, out);
                 self.statements(&stmt.orelse, out);
             }
@@ -595,7 +809,19 @@ impl Walker<'_> {
             }
 
             Stmt::Expr(stmt) => self.expression(&stmt.value, out),
-            Stmt::Assert(stmt) => self.expression(&stmt.test, out),
+            Stmt::Assert(stmt) => {
+                self.expression(&stmt.test, out);
+                let at = TextRange::new(stmt.range().start(), stmt.test.end());
+                self.op(
+                    out,
+                    Expr::Unknown,
+                    &[],
+                    &["AssertionError"],
+                    Vec::new(),
+                    "assert".into(),
+                    at,
+                );
+            }
 
             Stmt::Delete(stmt) => {
                 for target in &stmt.targets {
@@ -613,6 +839,7 @@ impl Walker<'_> {
             ast::Expr::Subscript(subscript) => {
                 self.expression(&subscript.value, out);
                 self.expression(&subscript.slice, out);
+                self.item(out, subscript, "__setitem__");
             }
             ast::Expr::Attribute(attribute) => self.expression(&attribute.value, out),
             ast::Expr::Tuple(tuple) => tuple
@@ -621,6 +848,90 @@ impl Walker<'_> {
                 .for_each(|element| self.expression_targets(element, out)),
             _ => {}
         }
+    }
+
+    /// `xs[i]` read, written or deleted, for `demonic`: an IndexError or a KeyError, unless
+    /// the checks around it rule them out, or its class has its own method for it
+    fn item(&self, out: &mut Vec<Node>, subscript: &ast::ExprSubscript, method: &str) {
+        let raises: &[&str] = match method {
+            "__setitem__" => &["IndexError"],
+            _ => &["IndexError", "KeyError"],
+        };
+        let shown = self.shown(subscript.value.range());
+        let what = match method {
+            "__delitem__" => format!("del {shown}[…]"),
+            "__setitem__" => format!("{shown}[…] ="),
+            _ => format!("{shown}[…]"),
+        };
+        let checked = checked_item(subscript, &self.known());
+        let operand = lower(&subscript.value);
+        let mut node = Vec::new();
+        self.op(
+            &mut node,
+            operand,
+            &[method],
+            raises,
+            checked,
+            what,
+            subscript.range(),
+        );
+        if let Some(Node::Op { index: at, .. }) = node.first_mut() {
+            *at = index(&subscript.slice);
+        }
+        out.extend(node);
+    }
+
+    /// `a / b` and the rest, for `demonic`: dividing by 0, unless the divisor can't be, and
+    /// whatever the left side's class does for the operator, if it's the project's
+    fn arithmetic(
+        &self,
+        out: &mut Vec<Node>,
+        left: &ast::Expr,
+        operator: Operator,
+        right: &ast::Expr,
+        at: TextRange,
+    ) {
+        let method = match operator {
+            Operator::Add => "__add__",
+            Operator::Sub => "__sub__",
+            Operator::Mult => "__mul__",
+            Operator::MatMult => "__matmul__",
+            Operator::Div => "__truediv__",
+            Operator::Mod => "__mod__",
+            Operator::Pow => "__pow__",
+            Operator::LShift => "__lshift__",
+            Operator::RShift => "__rshift__",
+            Operator::BitOr => "__or__",
+            Operator::BitXor => "__xor__",
+            Operator::BitAnd => "__and__",
+            Operator::FloorDiv => "__floordiv__",
+        };
+
+        let text = |side: &ast::Expr| {
+            matches!(
+                side,
+                ast::Expr::StringLiteral(_) | ast::Expr::FString(_) | ast::Expr::BytesLiteral(_)
+            )
+        };
+        let dividing = matches!(operator, Operator::Div | Operator::FloorDiv | Operator::Mod)
+            // `base / "name"` joins a path, and `"%s" % name` formats text
+            && !text(right)
+            && !(operator == Operator::Mod && text(left));
+
+        let (raises, checked): (&[&str], Vec<String>) = match dividing {
+            true if nonzero(right, &self.known()) => (&[], vec!["ZeroDivisionError".into()]),
+            true => (&["ZeroDivisionError"], Vec::new()),
+            false => (&[], Vec::new()),
+        };
+        self.op(
+            out,
+            lower(left),
+            &[method],
+            raises,
+            checked,
+            self.shown(at),
+            at,
+        );
     }
 
     /// the absolute name of a `from ... import` module, relative or not
@@ -760,6 +1071,7 @@ impl Walker<'_> {
             self.class.take(),
             std::mem::take(&mut self.caught),
             std::mem::take(&mut self.facts),
+            std::mem::take(&mut self.fleeting),
         );
         self.current = index;
 
@@ -767,7 +1079,13 @@ impl Walker<'_> {
         self.statements(&def.body, &mut body);
         self.funcs[index as usize].body = body;
 
-        (self.current, self.class, self.caught, self.facts) = outer;
+        (
+            self.current,
+            self.class,
+            self.caught,
+            self.facts,
+            self.fleeting,
+        ) = outer;
     }
 
     fn class(&mut self, def: &ast::StmtClassDef, out: &mut Vec<Node>) {
@@ -795,9 +1113,13 @@ impl Walker<'_> {
         self.bind(&def.name.id, Bind::Class(index));
 
         // statements in a class body run when the class is defined, in the enclosing function
-        let outer = (self.class.replace(index), std::mem::take(&mut self.facts));
+        let outer = (
+            self.class.replace(index),
+            std::mem::take(&mut self.facts),
+            std::mem::take(&mut self.fleeting),
+        );
         self.statements(&def.body, out);
-        (self.class, self.facts) = outer;
+        (self.class, self.facts, self.fleeting) = outer;
     }
 
     fn with(&mut self, stmt: &ast::StmtWith, out: &mut Vec<Node>) {
@@ -812,7 +1134,7 @@ impl Walker<'_> {
                 && lower(&call.func).last() == Some("suppress")
             {
                 suppressed = Some(call.arguments.args.iter().map(lower).collect());
-            } else if manager != Expr::Unknown {
+            } else if !manager.unknown() {
                 for method in ["__enter__", "__exit__"] {
                     out.push(Node::Call {
                         callee: Expr::Attr(Box::new(manager.clone()), method.into()),
@@ -1004,6 +1326,10 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
 
                 let mut args = arguments(&call.arguments);
                 args.checked = checked_call(call, &self.walker.facts);
+                if !self.walker.external {
+                    args.guarded = guarded_call(call, &self.walker.known());
+                    self.dunders(call);
+                }
                 // `re.search(pattern, text)` for each of a list of literal patterns
                 if let Some(first) = call.arguments.args.first() {
                     args.literal |=
@@ -1049,8 +1375,14 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
             ast::Expr::Subscript(subscript) => {
                 visitor::walk_expr(self, expression);
 
+                if subscript.ctx.is_load() {
+                    self.walker.item(self.out, subscript, "__getitem__");
+                } else if subscript.ctx.is_del() {
+                    self.walker.item(self.out, subscript, "__delitem__");
+                }
+
                 let value = lower(&subscript.value);
-                if subscript.ctx.is_load() && value != Expr::Unknown {
+                if subscript.ctx.is_load() && !value.unknown() {
                     self.out.push(Node::Call {
                         callee: Expr::Attr(Box::new(value), "__getitem__".into()),
                         args: Args {
@@ -1094,17 +1426,19 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
             ast::Expr::BoolOp(bool_op) => {
                 let depth = self.walker.facts.len();
                 let truth = bool_op.op == ast::BoolOp::And;
+                let nesting = self.walker.nesting + 1;
+                self.walker.nesting += 1;
 
                 for (index, value) in bool_op.values.iter().enumerate() {
                     self.visit_expr(value);
 
                     let rest = Touches::of_expressions(&bool_op.values[index + 1..]);
                     let facts = self.walker.made_sure(value, truth);
-                    self.walker
-                        .facts
-                        .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
+                    self.walker.hold(facts, &rest, nesting);
                 }
 
+                self.walker.nesting -= 1;
+                self.walker.fleeting.retain(|(level, _)| *level < nesting);
                 self.walker.facts.truncate(depth);
             }
 
@@ -1124,6 +1458,7 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                     &mut self.walker.facts,
                     first.into_iter().filter(Fact::alone).collect(),
                 );
+                let fleeting = std::mem::take(&mut self.walker.fleeting);
                 match expression {
                     ast::Expr::Generator(generator) => {
                         self.comprehension(&generator.generators, &[&generator.elt]);
@@ -1131,6 +1466,34 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                     _ => visitor::walk_expr(self, expression),
                 }
                 self.walker.facts = outer;
+                self.walker.fleeting = fleeting;
+            }
+
+            ast::Expr::BinOp(binary) => {
+                visitor::walk_expr(self, expression);
+                self.walker.arithmetic(
+                    self.out,
+                    &binary.left,
+                    binary.op,
+                    &binary.right,
+                    binary.range(),
+                );
+            }
+
+            // `f"{x}"` formats x, which runs its class's `__format__`, `__str__` or `__repr__`
+            ast::Expr::FString(fstring) => {
+                visitor::walk_expr(self, expression);
+
+                for element in fstring.value.elements() {
+                    if let ast::InterpolatedStringElement::Interpolation(interpolation) = element {
+                        let methods: &[&str] = match interpolation.conversion {
+                            ast::ConversionFlag::None => &["__format__", "__str__", "__repr__"],
+                            ast::ConversionFlag::Str => &["__str__", "__repr__"],
+                            ast::ConversionFlag::Repr | ast::ConversionFlag::Ascii => &["__repr__"],
+                        };
+                        self.formats(&interpolation.expression, methods);
+                    }
+                }
             }
 
             ast::Expr::ListComp(comprehension) => {
@@ -1160,17 +1523,84 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
 }
 
 impl Expressions<'_, '_> {
+    /// what a call of a builtin runs of the project's classes, for `demonic`: `str(x)` runs
+    /// x's `__str__`, `len(x)` its `__len__`, and `divmod(a, b)` divides
+    fn dunders(&mut self, call: &ast::ExprCall) {
+        let ast::Expr::Name(name) = call.func.as_ref() else {
+            return;
+        };
+        let args = &call.arguments.args;
+
+        match (name.id.as_str(), &args[..]) {
+            ("str" | "format", [value, ..]) => {
+                let methods: &[&str] = match name.id.as_str() {
+                    "str" => &["__str__", "__repr__"],
+                    _ => &["__format__", "__str__", "__repr__"],
+                };
+                self.formats(value, methods);
+            }
+            ("repr" | "ascii", [value]) => self.formats(value, &["__repr__"]),
+            ("print", values) => {
+                for value in values.iter().filter(|value| !value.is_starred_expr()) {
+                    self.formats(value, &["__str__", "__repr__"]);
+                }
+            }
+            ("len" | "next", [value, ..]) => {
+                let method = match name.id.as_str() {
+                    "len" => "__len__",
+                    _ => "__next__",
+                };
+                let what = format!("{}.{method}()", self.walker.shown(value.range()));
+                self.walker.op(
+                    self.out,
+                    lower(value),
+                    &[method],
+                    &[],
+                    Vec::new(),
+                    what,
+                    value.range(),
+                );
+            }
+            ("divmod", [left, right]) => {
+                self.walker
+                    .arithmetic(self.out, left, Operator::FloorDiv, right, call.range());
+            }
+            _ => {}
+        }
+    }
+
+    /// turning a value into text, which runs the first of these methods its class has
+    fn formats(&mut self, value: &ast::Expr, methods: &[&str]) {
+        // what's text already, or a number, has nothing of the project's to run
+        if builtin(value).is_some() {
+            return;
+        }
+
+        let what = format!("{}.{}()", self.walker.shown(value.range()), methods[0]);
+        self.walker.op(
+            self.out,
+            lower(value),
+            methods,
+            &[],
+            Vec::new(),
+            what,
+            value.range(),
+        );
+    }
+
     /// walk an expression with what a check made sure of, less what the expression undoes
     fn checked(&mut self, test: &ast::Expr, truth: bool, expression: &ast::Expr) {
         let depth = self.walker.facts.len();
         let touches = Touches::of_expressions(std::slice::from_ref(expression));
 
         let facts = self.walker.made_sure(test, truth);
-        self.walker
-            .facts
-            .extend(facts.into_iter().filter(|fact| touches.keeps(fact)));
+        let nesting = self.walker.nesting + 1;
+        self.walker.hold(facts, &touches, nesting);
 
+        self.walker.nesting += 1;
         self.visit_expr(expression);
+        self.walker.nesting -= 1;
+        self.walker.fleeting.retain(|(level, _)| *level < nesting);
         self.walker.facts.truncate(depth);
     }
 
@@ -1181,6 +1611,11 @@ impl Expressions<'_, '_> {
 
         for (index, generator) in generators.iter().enumerate() {
             self.visit_expr(&generator.iter);
+            self.walker.iterate(self.out, &generator.iter);
+            let each = Expr::Each(Box::new(lower(&generator.iter)));
+            let length = each_length(&generator.iter);
+            self.walker
+                .unpacking(self.out, &generator.target, each, None, length);
             self.walker.bind_each(&generator.target, &generator.iter);
             self.visit_expr(&generator.target);
 
@@ -1243,6 +1678,19 @@ enum Fact {
     Literal(String),
     /// the first was taken from the second, so whatever's in it is in the second too
     Within(String, String),
+    /// a number that isn't 0, so dividing by it can't fail
+    NonZero(String),
+    /// a container with at least so many in it: `len(xs) >= 2`. `Filled` is at least 1
+    AtLeast(String, u64),
+    /// a container with exactly so many in it: `len(xs) == 2`
+    Exactly(String, u64),
+    /// the first is an index of the second, from 0 to one short of its length
+    InRange(String, String),
+    /// a key of the second, from going over it: `for key in table`
+    Key(String, String),
+    /// text that's all decimal digits, which `int()` reads. `isdigit()` isn't enough: `²` is
+    /// a digit, and not one `int()` reads
+    Decimal(String),
 }
 
 /// what stands for each thing a container holds, in a fact about all of them
@@ -1348,6 +1796,11 @@ fn facts_of(test: &ast::Expr, truth: bool, facts: &mut Vec<Fact>) {
                 (ast::Expr::Name(name), [value]) if name.id.as_str() == "len" => {
                     facts.extend(text(value).map(Fact::Filled));
                 }
+                (ast::Expr::Attribute(attribute), [])
+                    if attribute.attr.id.as_str() == "isdecimal" =>
+                {
+                    facts.extend(text(&attribute.value).map(Fact::Decimal));
+                }
                 _ => {}
             }
         }
@@ -1392,6 +1845,30 @@ fn facts_of(test: &ast::Expr, truth: bool, facts: &mut Vec<Fact>) {
                 }
                 _ => {}
             }
+
+            if truth {
+                compared(left, compare.ops[0], right, facts);
+            } else if let Some(op) = negated(compare.ops[0]) {
+                compared(left, op, right, facts);
+            }
+        }
+
+        // `0 <= i < len(xs)`
+        ast::Expr::Compare(compare) if truth && compare.ops.len() == 2 => {
+            let [low, index, high] = &compare.operands[..] else {
+                return;
+            };
+            let from_zero = match compare.ops[0] {
+                ast::CmpOp::LtE => signed(low).is_some_and(|low| low >= 0.0),
+                ast::CmpOp::Lt => signed(low).is_some_and(|low| low >= -1.0),
+                _ => false,
+            };
+            if from_zero
+                && compare.ops[1] == ast::CmpOp::Lt
+                && let (Some(index), Some(container)) = (text(index), length_of(high))
+            {
+                facts.push(Fact::InRange(index, container));
+            }
         }
 
         ast::Expr::Name(_) | ast::Expr::Attribute(_) if truth => {
@@ -1399,6 +1876,99 @@ fn facts_of(test: &ast::Expr, truth: bool, facts: &mut Vec<Fact>) {
         }
 
         _ => {}
+    }
+}
+
+/// the comparison that's true when this one is false
+fn negated(op: ast::CmpOp) -> Option<ast::CmpOp> {
+    Some(match op {
+        ast::CmpOp::Eq => ast::CmpOp::NotEq,
+        ast::CmpOp::NotEq => ast::CmpOp::Eq,
+        ast::CmpOp::Lt => ast::CmpOp::GtE,
+        ast::CmpOp::LtE => ast::CmpOp::Gt,
+        ast::CmpOp::Gt => ast::CmpOp::LtE,
+        ast::CmpOp::GtE => ast::CmpOp::Lt,
+        _ => return None,
+    })
+}
+
+/// a number written out, signed: `3`, `-1`, `0.5`
+fn signed(expression: &ast::Expr) -> Option<f64> {
+    match expression {
+        ast::Expr::NumberLiteral(number) => match &number.value {
+            Number::Int(int) => int.as_i64().map(|int| int as f64),
+            Number::Float(float) => Some(*float),
+            Number::Complex { .. } => None,
+        },
+        ast::Expr::UnaryOp(unary) if unary.op == ast::UnaryOp::USub => {
+            signed(&unary.operand).map(|number| -number)
+        }
+        _ => None,
+    }
+}
+
+/// what `len(xs)` is the length of
+fn length_of(expression: &ast::Expr) -> Option<String> {
+    match expression {
+        ast::Expr::Call(call)
+            if matches!(call.func.as_ref(), ast::Expr::Name(name) if name.id.as_str() == "len")
+                && call.arguments.keywords.is_empty()
+                && call.arguments.args.len() == 1 =>
+        {
+            text(&call.arguments.args[0])
+        }
+        _ => None,
+    }
+}
+
+/// what a comparison that came out true makes sure of, for `demonic`: that a number isn't
+/// 0, and how long a container is. whichever side the number is written on
+fn compared(left: &ast::Expr, op: ast::CmpOp, right: &ast::Expr, facts: &mut Vec<Fact>) {
+    use ast::CmpOp::{Eq, Gt, GtE, Lt, LtE, NotEq};
+
+    let (value, op, bound) = match (signed(left), signed(right)) {
+        (None, Some(bound)) => (left, op, bound),
+        (Some(bound), None) => {
+            let flipped = match op {
+                Lt => Gt,
+                LtE => GtE,
+                Gt => Lt,
+                GtE => LtE,
+                op => op,
+            };
+            (right, flipped, bound)
+        }
+        _ => return,
+    };
+
+    // what it rules 0 out of
+    let nonzero = match op {
+        NotEq => bound == 0.0,
+        Eq => bound != 0.0,
+        Gt => bound >= 0.0,
+        GtE => bound > 0.0,
+        Lt => bound <= 0.0,
+        LtE => bound < 0.0,
+        _ => false,
+    };
+
+    match length_of(value) {
+        Some(container) => {
+            let least = match op {
+                Eq | GtE => bound,
+                Gt => bound + 1.0,
+                _ => 0.0,
+            };
+            // a length is a whole number, and `Filled` already says at least one
+            if least >= 1.0 && least.fract() == 0.0 {
+                facts.push(Fact::AtLeast(container.clone(), least as u64));
+            }
+            if op == Eq && bound >= 0.0 && bound.fract() == 0.0 {
+                facts.push(Fact::Exactly(container, bound as u64));
+            }
+        }
+        None if nonzero => facts.extend(text(value).map(Fact::NonZero)),
+        None => {}
     }
 }
 
@@ -1763,10 +2333,29 @@ fn filled(value: &ast::Expr, facts: &[Fact]) -> bool {
 /// what binding a loop's target to each thing gone over makes sure of
 fn each_of(target: &ast::Expr, iter: &ast::Expr, facts: &[Fact]) -> Vec<Fact> {
     match target {
-        ast::Expr::Name(name) => elements(iter, facts)
-            .into_iter()
-            .filter_map(|fact| fact.of(&name.id))
-            .collect(),
+        ast::Expr::Name(name) => {
+            let mut known: Vec<Fact> = elements(iter, facts)
+                .into_iter()
+                .filter_map(|fact| fact.of(&name.id))
+                .collect();
+            known.extend(
+                indices(iter).map(|container| Fact::InRange(name.id.to_string(), container)),
+            );
+            // going over a mapping, or its `keys()`, gives its keys
+            let mapping = match iter {
+                ast::Expr::Call(call)
+                    if call.arguments.args.is_empty()
+                        && call.arguments.keywords.is_empty()
+                        && let ast::Expr::Attribute(attribute) = call.func.as_ref()
+                        && attribute.attr.id.as_str() == "keys" =>
+                {
+                    text(&attribute.value)
+                }
+                iter => text(iter),
+            };
+            known.extend(mapping.map(|container| Fact::Key(name.id.to_string(), container)));
+            known
+        }
 
         ast::Expr::Tuple(tuple) => {
             let ast::Expr::Call(call) = iter else {
@@ -1775,8 +2364,14 @@ fn each_of(target: &ast::Expr, iter: &ast::Expr, facts: &[Fact]) -> Vec<Fact> {
             let arguments = &call.arguments.args;
 
             match (lower(&call.func).last(), &tuple.elts[..], &arguments[..]) {
-                (Some("enumerate"), [_, each], [values]) if call.arguments.keywords.is_empty() => {
-                    each_of(each, values, facts)
+                (Some("enumerate"), [index, each], [values])
+                    if call.arguments.keywords.is_empty() =>
+                {
+                    let mut known = each_of(each, values, facts);
+                    if let (ast::Expr::Name(index), Some(values)) = (index, text(values)) {
+                        known.push(Fact::InRange(index.id.to_string(), values));
+                    }
+                    known
                 }
 
                 // `os.walk(top)` and `top.walk()` give each directory under top, and the
@@ -1812,6 +2407,24 @@ fn each_of(target: &ast::Expr, iter: &ast::Expr, facts: &[Fact]) -> Vec<Fact> {
         }
 
         _ => Vec::new(),
+    }
+}
+
+/// what `range(len(xs))` gives the indices of
+fn indices(iter: &ast::Expr) -> Option<String> {
+    let ast::Expr::Call(call) = iter else {
+        return None;
+    };
+    if !matches!(call.func.as_ref(), ast::Expr::Name(name) if name.id.as_str() == "range")
+        || !call.arguments.keywords.is_empty()
+    {
+        return None;
+    }
+
+    match &call.arguments.args[..] {
+        [high] => length_of(high),
+        [low, high] if signed(low).is_some_and(|low| low >= 0.0) => length_of(high),
+        _ => None,
     }
 }
 
@@ -1879,6 +2492,189 @@ fn checked_subscript(subscript: &ast::ExprSubscript, facts: &[Fact]) -> Vec<Stri
     }
 }
 
+/// how many a container has at least, as the checks around it say
+fn at_least(container: &str, facts: &[Fact]) -> u64 {
+    facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Filled(name) if name == container => Some(1),
+            Fact::AtLeast(name, least) | Fact::Exactly(name, least) if name == container => {
+                Some(*least)
+            }
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// how many a container has, if a check said exactly
+fn exactly(container: &str, facts: &[Fact]) -> Option<usize> {
+    facts.iter().find_map(|fact| match fact {
+        Fact::Exactly(name, length) if name == container => Some(*length as usize),
+        _ => None,
+    })
+}
+
+/// the index a subscript is, if it's a whole number written out
+fn index(slice: &ast::Expr) -> Option<i64> {
+    signed(slice)
+        .filter(|index| index.fract() == 0.0)
+        .map(|index| index as i64)
+}
+
+/// how long what an assignment unpacks is, from how it's written: `1, 2`,
+/// `text.partition("=")`, `divmod(a, b)`
+fn written_length(value: &ast::Expr) -> Option<usize> {
+    match value {
+        ast::Expr::Tuple(ast::ExprTuple { elts, .. })
+        | ast::Expr::List(ast::ExprList { elts, .. })
+            if !elts.iter().any(ast::Expr::is_starred_expr) =>
+        {
+            Some(elts.len())
+        }
+        ast::Expr::Call(call) => match call.func.as_ref() {
+            ast::Expr::Attribute(attribute)
+                if matches!(attribute.attr.id.as_str(), "partition" | "rpartition") =>
+            {
+                Some(3)
+            }
+            ast::Expr::Name(name) if name.id.as_str() == "divmod" => Some(2),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// how long each of what a loop goes over is, from how it's written: `enumerate(xs)`,
+/// `zip(a, b)`, `d.items()`
+fn each_length(values: &ast::Expr) -> Option<usize> {
+    let ast::Expr::Call(call) = values else {
+        return None;
+    };
+    let args = &call.arguments.args;
+
+    match call.func.as_ref() {
+        ast::Expr::Name(name) if name.id.as_str() == "enumerate" => Some(2),
+        ast::Expr::Name(name)
+            if name.id.as_str() == "zip" && !args.iter().any(ast::Expr::is_starred_expr) =>
+        {
+            Some(args.len())
+        }
+        ast::Expr::Attribute(attribute)
+            if attribute.attr.id.as_str() == "items" && args.is_empty() =>
+        {
+            Some(2)
+        }
+        _ => None,
+    }
+}
+
+/// what the checks around `xs[i]` rule out, for `demonic`. a slice of a builtin is never
+/// out of range, an index written out is in range of what's at least that long, and a key
+/// is in what it was checked to be in
+fn checked_item(subscript: &ast::ExprSubscript, facts: &[Fact]) -> Vec<String> {
+    let every = vec!["IndexError".to_string(), "KeyError".to_string()];
+    if subscript.slice.is_slice_expr() {
+        return every;
+    }
+    let Some(container) = text(&subscript.value) else {
+        return Vec::new();
+    };
+
+    // going over it gives its keys, if it's a mapping
+    if let Some(key) = text(&subscript.slice)
+        && facts.contains(&Fact::Key(key, container.clone()))
+    {
+        return vec!["KeyError".to_string()];
+    }
+
+    let ruled_out = match index(&subscript.slice) {
+        Some(index) => {
+            let needed = if index >= 0 { index + 1 } else { -index };
+            at_least(&container, facts) >= needed as u64
+        }
+        None => text(&subscript.slice).is_some_and(|key| {
+            facts.contains(&Fact::Contains(key.clone(), container.clone()))
+                || facts.contains(&Fact::InRange(key, container))
+        }),
+    };
+
+    match ruled_out {
+        true => every,
+        false => Vec::new(),
+    }
+}
+
+/// whether a divisor can't be 0: a number written out that isn't, a name checked not to
+/// be, the length of what's checked to have something in it, or `max(1, n)`
+fn nonzero(divisor: &ast::Expr, facts: &[Fact]) -> bool {
+    if let Some(number) = signed(divisor) {
+        return number != 0.0;
+    }
+
+    match divisor {
+        ast::Expr::Call(_) if length_of(divisor).is_some() => {
+            length_of(divisor).is_some_and(|container| at_least(&container, facts) >= 1)
+        }
+        ast::Expr::Call(call) if matches!(call.func.as_ref(), ast::Expr::Name(name) if name.id.as_str() == "max") => {
+            call.arguments
+                .args
+                .iter()
+                .any(|argument| signed(argument).is_some_and(|number| number > 0.0))
+        }
+        divisor => text(divisor).is_some_and(|name| {
+            facts.contains(&Fact::NonZero(name.clone())) || facts.contains(&Fact::Filled(name))
+        }),
+    }
+}
+
+/// what the checks around a method call rule out, for `demonic`: `xs.pop()` inside
+/// `if xs:`, `xs.remove(x)` inside `if x in xs:`
+fn guarded_call(call: &ast::ExprCall, facts: &[Fact]) -> Vec<String> {
+    // `int(text)` inside `if text.isdecimal():`
+    if let (ast::Expr::Name(name), [value]) = (call.func.as_ref(), &call.arguments.args[..])
+        && name.id.as_str() == "int"
+        && call.arguments.keywords.is_empty()
+        && text(value).is_some_and(|value| facts.contains(&Fact::Decimal(value)))
+    {
+        return vec!["ValueError".into()];
+    }
+
+    let ast::Expr::Attribute(attribute) = call.func.as_ref() else {
+        return Vec::new();
+    };
+    let Some(owner) = text(&attribute.value) else {
+        return Vec::new();
+    };
+    if !call.arguments.keywords.is_empty() {
+        return Vec::new();
+    }
+
+    let ruled_out = match (attribute.attr.id.as_str(), &call.arguments.args[..]) {
+        ("pop" | "popitem" | "popleft", []) => at_least(&owner, facts) >= 1,
+        ("pop", [position]) if index(position).is_some() => {
+            let position = index(position).unwrap_or_default();
+            let needed = if position >= 0 {
+                position + 1
+            } else {
+                -position
+            };
+            at_least(&owner, facts) >= needed as u64
+        }
+        ("pop" | "remove" | "index" | "rindex", [value]) => {
+            text(value).is_some_and(|value| facts.contains(&Fact::Contains(value, owner.clone())))
+        }
+        _ => false,
+    };
+
+    match ruled_out {
+        true => ["IndexError", "KeyError", "ValueError"]
+            .map(String::from)
+            .to_vec(),
+        false => Vec::new(),
+    }
+}
+
 /// builtins that leave what they're handed as it was
 const LEAVES: &[&str] = &[
     "len",
@@ -1932,6 +2728,9 @@ struct Touches {
     bound: Vec<String>,
     /// containers something was taken out of
     emptied: Vec<String>,
+    /// containers that may be shorter now: what's in `emptied`, less `xs[i] = x`, which
+    /// changes a member and not the length
+    resized: Vec<String>,
     /// objects whose methods were called
     called: Vec<String>,
     /// objects handed to a call that may change them
@@ -1998,9 +2797,33 @@ impl Touches {
             Fact::Within(part, whole) => {
                 !bound(part) && !bound(whole) && !changed(part) && !changed(whole)
             }
-            Fact::Contains(_, container) | Fact::Filled(container) => {
+            Fact::NonZero(value) | Fact::Decimal(value) => {
+                !bound(value) && !self.called.iter().any(|b| b != value && covers(b, value))
+            }
+            Fact::AtLeast(container, _)
+            | Fact::Exactly(container, _)
+            | Fact::InRange(_, container) => {
+                let index = match fact {
+                    Fact::InRange(index, _) => Some(index.as_str()),
+                    _ => None,
+                };
+                // growing it keeps it at least as long, but not exactly as long
+                let grown =
+                    matches!(fact, Fact::Exactly(..)) && self.called.iter().any(|b| b == container);
+
+                !bound(container)
+                    && !index.is_some_and(bound)
+                    && !grown
+                    && !self.resized.iter().any(|b| covers(b, container))
+                    && !self.handed.iter().any(|b| covers(b, container))
+                    && !self
+                        .called
+                        .iter()
+                        .any(|b| b != container && covers(b, container))
+            }
+            Fact::Contains(_, container) | Fact::Key(_, container) | Fact::Filled(container) => {
                 let key = match fact {
-                    Fact::Contains(key, _) => Some(key.as_str()),
+                    Fact::Contains(key, _) | Fact::Key(key, _) => Some(key.as_str()),
                     _ => None,
                 };
 
@@ -2062,13 +2885,19 @@ impl<'ast> Visitor<'ast> for Touches {
             // `d[key] = value`, `del d[key]`, `xs[:] = []`
             ast::Expr::Subscript(subscript) if !subscript.ctx.is_load() => {
                 self.emptied.extend(text(&subscript.value));
+                if subscript.ctx.is_del() || subscript.slice.is_slice_expr() {
+                    self.resized.extend(text(&subscript.value));
+                }
             }
             ast::Expr::Call(call) => {
                 if let ast::Expr::Attribute(attribute) = call.func.as_ref()
                     && let Some(owner) = text(&attribute.value)
                 {
                     match EMPTIES.contains(&attribute.attr.id.as_str()) {
-                        true => self.emptied.push(owner),
+                        true => {
+                            self.resized.push(owner.clone());
+                            self.emptied.push(owner);
+                        }
                         false => self.called.push(owner),
                     }
                 }
@@ -2149,6 +2978,9 @@ fn generic(class: &ast::Expr) -> bool {
 fn lower(expression: &ast::Expr) -> Expr {
     match expression {
         ast::Expr::Subscript(subscript) if generic(&subscript.value) => lower(&subscript.value),
+        ast::Expr::Subscript(subscript) => {
+            Expr::Nth(Box::new(lower(&subscript.value)), index(&subscript.slice))
+        }
         ast::Expr::Name(name) => Expr::Name(name.id.to_string()),
         ast::Expr::Attribute(attribute) => Expr::Attr(
             Box::new(lower(&attribute.value)),
@@ -2158,8 +2990,35 @@ fn lower(expression: &ast::Expr) -> Expr {
         ast::Expr::Await(awaited) => lower(&awaited.value),
         ast::Expr::Named(named) => lower(&named.value),
         ast::Expr::Tuple(tuple) => Expr::Tuple(tuple.elts.iter().map(lower).collect()),
-        _ => Expr::Unknown,
+        expression => match builtin(expression) {
+            Some(class) => Expr::Builtin(class.into(), Box::new(Expr::Unknown)),
+            None => Expr::Unknown,
+        },
     }
+}
+
+/// the builtin class a literal is an instance of: `"text"`, `[]`, `{}`, `3`
+fn builtin(expression: &ast::Expr) -> Option<&'static str> {
+    Some(match expression {
+        ast::Expr::StringLiteral(_) | ast::Expr::FString(_) => "str",
+        ast::Expr::BytesLiteral(_) => "bytes",
+        ast::Expr::List(_) | ast::Expr::ListComp(_) => "list",
+        ast::Expr::Dict(_) | ast::Expr::DictComp(_) => "dict",
+        ast::Expr::Set(_) | ast::Expr::SetComp(_) => "set",
+        ast::Expr::NumberLiteral(number) => match number.value {
+            Number::Int(_) => "int",
+            Number::Float(_) => "float",
+            Number::Complex { .. } => "complex",
+        },
+        // `"a" + b` and `"%s" % b` are text
+        ast::Expr::BinOp(binary)
+            if matches!(binary.op, Operator::Add | Operator::Mod)
+                && builtin(&binary.left).is_some_and(|class| matches!(class, "str" | "bytes")) =>
+        {
+            builtin(&binary.left)?
+        }
+        _ => return None,
+    })
 }
 
 /// the class an annotation says a value is an instance of
@@ -2210,18 +3069,25 @@ fn annotation(expression: &ast::Expr) -> Expr {
             // list[X], Iterator[X], Generator[X, None, None], tuple[X, ...]: what going over
             // one gives. a mapping gives its keys, which is rarely what's wanted, so it's left
             Some(
-                "list" | "List" | "set" | "Set" | "frozenset" | "FrozenSet" | "deque" | "Deque"
-                | "Sequence" | "MutableSequence" | "AbstractSet" | "MutableSet" | "Collection"
-                | "Iterable" | "Iterator" | "Generator" | "Reversible" | "AsyncIterable"
-                | "AsyncIterator" | "AsyncGenerator",
+                outer @ ("list" | "List" | "set" | "Set" | "frozenset" | "FrozenSet" | "deque"
+                | "Deque" | "Sequence" | "MutableSequence" | "AbstractSet" | "MutableSet"
+                | "Collection" | "Iterable" | "Iterator" | "Generator" | "Reversible"
+                | "AsyncIterable" | "AsyncIterator" | "AsyncGenerator"),
             ) => {
                 let each = match subscript.slice.as_ref() {
                     ast::Expr::Tuple(tuple) => tuple.elts.first(),
                     each => Some(each),
                 };
-                match each.map(annotation) {
-                    Some(Expr::Unknown) | None => Expr::Unknown,
+                let many = match each.map(annotation) {
+                    Some(each) if each.unknown() => Expr::Unknown,
+                    None => Expr::Unknown,
                     Some(each) => Expr::Many(Box::new(each)),
+                };
+                match outer {
+                    "list" | "List" => Expr::Builtin("list".into(), Box::new(many)),
+                    "set" | "Set" => Expr::Builtin("set".into(), Box::new(many)),
+                    "frozenset" | "FrozenSet" => Expr::Builtin("frozenset".into(), Box::new(many)),
+                    _ => many,
                 }
             }
             Some("tuple" | "Tuple") => match subscript.slice.as_ref() {
@@ -2229,12 +3095,31 @@ fn annotation(expression: &ast::Expr) -> Expr {
                     if tuple.elts.len() == 2 && tuple.elts[1].is_ellipsis_literal_expr() =>
                 {
                     match annotation(&tuple.elts[0]) {
-                        Expr::Unknown => Expr::Unknown,
-                        each => Expr::Many(Box::new(each)),
+                        each if each.unknown() => {
+                            Expr::Builtin("tuple".into(), Box::new(Expr::Unknown))
+                        }
+                        each => Expr::Builtin("tuple".into(), Box::new(Expr::Many(Box::new(each)))),
                     }
                 }
-                _ => Expr::Unknown,
+                ast::Expr::Tuple(tuple) => Expr::Builtin(
+                    "tuple".into(),
+                    Box::new(Expr::Members(tuple.elts.iter().map(annotation).collect())),
+                ),
+                _ => Expr::Builtin("tuple".into(), Box::new(Expr::Unknown)),
             },
+            // a mapping's members aren't followed, but what it is, is
+            // what it was before is kept for the other levels: `Dict[K, V]` is the class
+            Some("dict" | "Dict" | "defaultdict" | "OrderedDict") => {
+                // and `demonic` keeps what its keys and values are, where it can
+                let before = match (generic(&subscript.value), subscript.slice.as_ref()) {
+                    (true, _) => lower(&subscript.value),
+                    (false, ast::Expr::Tuple(pair)) if pair.elts.len() == 2 => {
+                        Expr::Members(pair.elts.iter().map(annotation).collect())
+                    }
+                    (false, _) => Expr::Unknown,
+                };
+                Expr::Builtin("dict".into(), Box::new(before))
+            }
             Some("Annotated") => match subscript.slice.as_ref() {
                 ast::Expr::Tuple(tuple) => tuple.elts.first().map_or(Expr::Unknown, annotation),
                 _ => Expr::Unknown,
@@ -2278,6 +3163,7 @@ fn arguments(arguments: &ast::Arguments) -> Args {
         memory: false,
         python: None,
         checked: Vec::new(),
+        guarded: Vec::new(),
         constants: !(arguments.args.is_empty() && arguments.keywords.is_empty())
             && arguments.args.iter().all(constant)
             && arguments

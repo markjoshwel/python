@@ -361,8 +361,13 @@ impl Project {
                 .take(3)
                 .map(|way| report::route(&self.world, way))
                 .collect();
+            let hint = finding
+                .origin
+                .hint
+                .as_ref()
+                .map_or(String::new(), |hint| format!("\n{hint}"));
             let message = format!(
-                "{}\ngets out through {}",
+                "{}{hint}\ngets out through {}",
                 report::message(finding),
                 ways.join("\nand through ")
             );
