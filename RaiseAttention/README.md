@@ -6,7 +6,7 @@
 
 point it at a file or a project, and it tells you where you haven't caught your exceptions
 
-version 2026.12.8, unreleased.
+version 2026.12.9, beta 1.
 
 - [usage](#usage)
   - [installation](#installation)
@@ -26,18 +26,27 @@ version 2026.12.8, unreleased.
 
 ### installation
 
-it isn't on PyPI or crates.io yet, so build it from a clone. you'll need
-[rust](https://rustup.rs), which picks the toolchain up from `rust-toolchain.toml`
+it's a beta, so ask for it by version, or let pre-releases in
+
+```text
+uv tool install raiseattention==2026.12.9b1
+```
+
+```text
+pip install --pre raiseattention
+```
+
+in a project, as a dev dependency:
+
+```text
+uv add --dev raiseattention==2026.12.9b1
+```
+
+there are wheels for macos and linux. anywhere else it builds from source, which needs
+[rust](https://rustup.rs). from a clone, that's
 
 ```text
 cargo install --path crates/raiseattention
-```
-
-or as a wheel, with [uv](https://docs.astral.sh/uv/):
-
-```text
-uv build
-uv tool install dist/raiseattention-*.whl
 ```
 
 ### cli

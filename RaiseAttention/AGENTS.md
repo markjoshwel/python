@@ -90,7 +90,8 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
 - comments say why, not what
 - the python follows the [meadow](https://github.com/markjoshwel/meadow) docstring format
   and `Path.joinpath`, never `/`
-- versions are the day of release: `2026.12.8`
+- versions are the day of release: `2026.12.9`, or `2026.12.9b1` for a beta, which cargo
+  spells `2026.12.9-beta.1`
 - small. if a feature needs a paragraph of explaining to someone using it, it's the
   wrong feature
 
@@ -111,4 +112,5 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
 - findings in a project's dev scripts drown out the rest: there's no grouping by root
 - only python 3.15's standard library is mined. 3.16 was at alpha 2 when this was written
 - the nix flake check fails, since nixpkgs dropped `rye`. it fails on main too
-- nothing is published: not to PyPI, crates.io or zed's extensions
+- it's on PyPI as a beta, with wheels for macos and linux only. it isn't on crates.io or
+  in zed's extensions

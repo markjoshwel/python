@@ -1,6 +1,6 @@
 [project]
 name = "RaiseAttention"
-version = "2026.12.8"
+version = "2026.12.9b1"
 description = "where haven't you caught your exceptions? an uncaught exception checker for python"
 readme = "README.md"
 license = "Unlicense OR 0BSD"
@@ -14,7 +14,7 @@ maintainers = [
 ]
 keywords = ["exception", "analysis", "lsp", "static-analysis", "python"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Zero-Clause BSD (0BSD)",
     "License :: OSI Approved :: The Unlicense (Unlicense)",
@@ -37,6 +37,8 @@ build-backend = "maturin"
 bindings = "bin"
 manifest-path = "crates/raiseattention/Cargo.toml"
 strip = true
+# without it a build from source would use whatever rust is the default
+include = [{ path = "rust-toolchain.toml", format = "sdist" }]
 
 # the python packages that live here beside it
 [tool.uv.workspace]
