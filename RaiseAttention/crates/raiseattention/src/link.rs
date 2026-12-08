@@ -1248,6 +1248,7 @@ impl<'w> Linker<'w> {
             matches!(self.eval(scope, first), Val::ExtInstance(class) if MEMORY.contains(&class.as_str()))
         });
         args.python = Some(self.world.config.python.unwrap_or(OLDEST_PYTHON));
+        args.newest = self.world.config.newest;
         let args = &args;
 
         let own = self.own(scope);

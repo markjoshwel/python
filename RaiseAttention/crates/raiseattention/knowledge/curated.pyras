@@ -179,9 +179,9 @@ zipfile.ZipFile: zipfile.BadZipFile, OSError unless memory
 # isn't. read from python 3.15's zipfile
 zipfile.ZipFile.open: zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError!, UnicodeDecodeError, KeyError?, ValueError~
 zipfile.ZipFile.open -> zipfile.ZipExtFile
-zipfile.ZipFile.read: zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError!, UnicodeDecodeError, zlib.error, lzma.LZMAError, compression.ZstdError, EOFError, KeyError?, ValueError~
-zipfile.ZipFile.{extract,extractall}: zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError!, UnicodeDecodeError, zlib.error, lzma.LZMAError, compression.ZstdError, EOFError, KeyError?, ValueError!
-zipfile.ZipExtFile.{read,read1,readline,readlines,peek,seek}: zipfile.BadZipFile, OSError, zlib.error, lzma.LZMAError, compression.ZstdError, EOFError, ValueError~
+zipfile.ZipFile.read: zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError!, UnicodeDecodeError, zlib.error, lzma.LZMAError, compression.ZstdError since 3.14, EOFError, KeyError?, ValueError~
+zipfile.ZipFile.{extract,extractall}: zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError!, UnicodeDecodeError, zlib.error, lzma.LZMAError, compression.ZstdError since 3.14, EOFError, KeyError?, ValueError!
+zipfile.ZipExtFile.{read,read1,readline,readlines,peek,seek}: zipfile.BadZipFile, OSError, zlib.error, lzma.LZMAError, compression.ZstdError since 3.14, EOFError, ValueError~
 zipfile.ZipExtFile.{close,tell,readable,seekable,__enter__,__exit__}: -
 zipfile.ZipFile.testzip: OSError, RuntimeError
 zipfile.ZipFile.{namelist,infolist,close,__enter__,__exit__}: -

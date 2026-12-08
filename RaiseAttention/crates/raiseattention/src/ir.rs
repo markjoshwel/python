@@ -105,6 +105,8 @@ pub struct Args {
     pub memory: bool,
     /// the oldest python the project runs on. linking sets it
     pub python: Option<(u8, u8)>,
+    /// the newest python the project says it runs on, if it says. linking sets it
+    pub newest: Option<(u8, u8)>,
     /// classes a check around the call rules out: `ValueError` from `a.relative_to(b)` inside
     /// `if a.is_relative_to(b):`
     pub checked: Vec<String>,

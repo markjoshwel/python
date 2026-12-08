@@ -2287,6 +2287,7 @@ fn arguments(arguments: &ast::Arguments) -> Args {
         first: arguments.args.first().map(lower),
         memory: false,
         python: None,
+        newest: None,
         checked: Vec::new(),
         constants: !(arguments.args.is_empty() && arguments.keywords.is_empty())
             && arguments.args.iter().all(constant)
