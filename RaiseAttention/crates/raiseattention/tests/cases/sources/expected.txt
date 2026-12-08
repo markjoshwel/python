@@ -4,9 +4,9 @@ app.py:24:5: uncaught scanner.ScanError from scan()
     gets out through scanned()
 app.py:29:5: uncaught scanner.ScanError from peek()
     gets out through peeked()
-app.py:34:12: uncaught json.JSONDecodeError from json.loads()
+app.py:34:17: uncaught json.JSONDecodeError from json.loads()
     gets out through parsed()
-app.py:39:12: uncaught OSError, UnicodeDecodeError from path.read_text()
+app.py:39:17: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through read()
 installed/Lib/site-packages/fetcher/raises.pyras:5:1: `json.loads` isn't in fetcher, so fetcher's knowledge can't speak for it
 installed/Lib/site-packages/fetcher/raises.pyras:6:1: `json.JSONDecodeError` isn't in fetcher, so fetcher's knowledge can't speak for it

@@ -90,3 +90,27 @@ def unseen(thing) -> None:
     """
 
     thing.fetch()  # ra: ignore[TimeoutError]
+
+
+def chained(path: Path) -> str:
+    # each call of a chain is told at its own name, and an ignore covers the lines from
+    # there to the end of the statement
+    return path.resolve(strict=True).read_text()
+
+
+def chained_ignored(path: Path) -> str:
+    return path.resolve(strict=True).read_text()  # ra: ignore[OSError, UnicodeDecodeError]
+
+
+def chain_ignored_below(path: Path) -> str:
+    return (
+        path.resolve(strict=True)
+        .read_text()  # ra: ignore[OSError, UnicodeDecodeError]
+    )
+
+
+def chain_ignored_above(path: Path) -> str:
+    return (
+        path.resolve(strict=True)  # ra: ignore[OSError, UnicodeDecodeError]
+        .read_text()
+    )

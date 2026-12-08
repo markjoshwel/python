@@ -1,13 +1,13 @@
-handlers.py:21:16: uncaught OSError, UnicodeDecodeError from path.read_text()
+handlers.py:21:21: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through by_subclass() ← main() ← handlers.py itself
-handlers.py:42:16: uncaught OSError, UnicodeDecodeError from path.read_text()
+handlers.py:42:21: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through again() ← main() ← handlers.py itself
-handlers.py:50:16: uncaught OSError, UnicodeDecodeError from path.read_text()
+handlers.py:50:21: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through again_by_name() ← main() ← handlers.py itself
 handlers.py:59:9: uncaught handlers.LoadError, raised here
     gets out through translated() ← main() ← handlers.py itself
-handlers.py:68:16: uncaught json.JSONDecodeError from json.loads()
+handlers.py:68:21: uncaught json.JSONDecodeError from json.loads()
     gets out through in_else() ← main() ← handlers.py itself
-handlers.py:75:16: uncaught OSError, UnicodeDecodeError from path.with_suffix().read_text()
+handlers.py:75:41: uncaught OSError, UnicodeDecodeError from path.with_suffix().read_text()
     gets out through in_handler() ← main() ← handlers.py itself
 6 places let exceptions out uncaught

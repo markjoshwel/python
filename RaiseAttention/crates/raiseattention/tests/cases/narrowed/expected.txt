@@ -20,4 +20,4 @@ narrowed.py:116:13: uncaught narrowed.Unavailable, raised here
     gets out through logged_raised()
 7 places let exceptions out uncaught
 calls it couldn't place:
-    narrowed.py:28:13: loaded.append()
+    narrowed.py:28:20: loaded.append()

@@ -146,7 +146,7 @@ pub enum Node {
     Call {
         callee: Expr,
         args: Args,
-        /// the callee expression, which is what gets underlined
+        /// the callee, or a method's own name, which is what gets underlined
         at: TextRange,
         /// the whole statement, for ignore comments on its last line
         statement: TextRange,

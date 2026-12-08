@@ -125,7 +125,7 @@ starts, because that's where the decision gets made, and it lists the ways out s
 can pick where a handler belongs
 
 ```text
-store.py:88:9: uncaught OSError from path.write_bytes()
+store.py:88:14: uncaught OSError from path.write_bytes()
     gets out through FolderStore.put() ← upload_image() ← put_media()
 ```
 

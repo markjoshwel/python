@@ -124,10 +124,11 @@ fn diagnostics_follow_the_typing_and_hover_tells() {
         json!({"line": 1, "character": 11})
     );
 
-    // `.read` sits after an emoji, which is two columns to the protocol and four bytes to us
+    // `read` is told at its own name, after an emoji, which is two columns to the protocol
+    // and four bytes to us
     assert_eq!(
         diagnostics[1]["range"]["start"],
-        json!({"line": 1, "character": 11})
+        json!({"line": 1, "character": 22})
     );
     assert_eq!(
         diagnostics[1]["range"]["end"],
@@ -144,6 +145,17 @@ fn diagnostics_follow_the_typing_and_hover_tells() {
         "open() raises `OSError`\n\ngets out through main()"
     );
 
+    // and hovering it tells of it, not of `open()` it hangs off
+    let position = json!({"textDocument": {"uri": uri}, "position": {"line": 1, "character": 23}});
+    editor.send(
+        json!({"jsonrpc": "2.0", "id": 4, "method": "textDocument/hover", "params": position}),
+    );
+    let hover = editor.wait_for("4");
+    assert_eq!(
+        hover["result"]["contents"]["value"],
+        "open().read() raises `OSError`, `UnicodeDecodeError`\n\ngets out through main()"
+    );
+
     // catching it clears the file
     let caught = "def main():\n    try:\n        return open('x').read()\n    except OSError:\n        return ''\n";
     let changed =
@@ -156,7 +168,7 @@ fn diagnostics_follow_the_typing_and_hover_tells() {
         json!([{
             "code": "UnicodeDecodeError",
             "message": "uncaught UnicodeDecodeError from open().read()\ngets out through main()",
-            "range": {"start": {"line": 2, "character": 15}, "end": {"line": 2, "character": 29}},
+            "range": {"start": {"line": 2, "character": 25}, "end": {"line": 2, "character": 29}},
             "relatedInformation": [{
                 "location": {"uri": uri, "range": {"start": {"line": 0, "character": 4}, "end": {"line": 0, "character": 8}}},
                 "message": "gets out through main()",

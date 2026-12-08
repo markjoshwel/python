@@ -1,6 +1,6 @@
-conditions.py:14:12: uncaught tomllib.TOMLDecodeError from tomllib.loads()
+conditions.py:14:20: uncaught tomllib.TOMLDecodeError from tomllib.loads()
     gets out through settings() ← main() ← conditions.py itself
-conditions.py:14:26: uncaught OSError, UnicodeDecodeError from path.read_text()
+conditions.py:14:31: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through settings() ← main() ← conditions.py itself
 conditions.py:18:12: uncaught ValueError from int()
     gets out through answer() ← main() ← conditions.py itself
@@ -10,26 +10,26 @@ conditions.py:22:12: uncaught KeyError from os.environ[…]
     gets out through main() ← conditions.py itself
 conditions.py:25:10: uncaught OSError from open()
     gets out through main() ← conditions.py itself
-conditions.py:26:17: uncaught json.JSONDecodeError from json.load()
+conditions.py:26:22: uncaught json.JSONDecodeError from json.load()
     gets out through main() ← conditions.py itself
 conditions.py:27:11: uncaught json.JSONDecodeError from json_loads()
     gets out through main() ← conditions.py itself
-conditions.py:27:22: uncaught OSError, UnicodeDecodeError from sys.stdin.read()
+conditions.py:27:32: uncaught OSError, UnicodeDecodeError from sys.stdin.read()
     gets out through main() ← conditions.py itself
-conditions.py:29:5: uncaught OSError from subprocess.run()
+conditions.py:29:16: uncaught OSError from subprocess.run()
     gets out through main() ← conditions.py itself
-conditions.py:30:5: uncaught OSError, subprocess.CalledProcessError from subprocess.run()
+conditions.py:30:16: uncaught OSError, subprocess.CalledProcessError from subprocess.run()
     gets out through main() ← conditions.py itself
-conditions.py:31:5: uncaught OSError, subprocess.TimeoutExpired from subprocess.run()
+conditions.py:31:16: uncaught OSError, subprocess.TimeoutExpired from subprocess.run()
     gets out through main() ← conditions.py itself
-conditions.py:38:12: uncaught EOFError, NotImplementedError, OSError, UnicodeDecodeError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.read()
+conditions.py:38:20: uncaught EOFError, NotImplementedError, OSError, UnicodeDecodeError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.read()
     gets out through member()
-conditions.py:42:10: uncaught NotImplementedError, OSError, UnicodeDecodeError, zipfile.BadZipFile from archive.open()
+conditions.py:42:18: uncaught NotImplementedError, OSError, UnicodeDecodeError, zipfile.BadZipFile from archive.open()
     gets out through opened()
-conditions.py:43:16: uncaught EOFError, OSError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from file.read()
+conditions.py:43:21: uncaught EOFError, OSError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from file.read()
     gets out through opened()
-conditions.py:48:5: uncaught EOFError, NotImplementedError, OSError, ValueError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.extract()
+conditions.py:48:13: uncaught EOFError, NotImplementedError, OSError, ValueError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.extract()
     gets out through unpacked()
-conditions.py:49:5: uncaught EOFError, NotImplementedError, OSError, ValueError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.extractall()
+conditions.py:49:13: uncaught EOFError, NotImplementedError, OSError, ValueError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.extractall()
     gets out through unpacked()
 17 places let exceptions out uncaught

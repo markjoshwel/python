@@ -1,3 +1,3 @@
-versions.py:13:12: uncaught ValueError? from path.with_suffix()
+versions.py:13:17: uncaught ValueError? from path.with_suffix()
     gets out through suffixed()
 1 place lets exceptions out uncaught

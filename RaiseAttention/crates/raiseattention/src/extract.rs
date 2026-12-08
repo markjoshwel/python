@@ -1003,10 +1003,16 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                         what(first, &self.walker.facts).contains(&Fact::Literal(ANY.into()));
                 }
 
+                // a method sits at its own name, so each call of a chain has a place of its own
+                let at = match call.func.as_ref() {
+                    ast::Expr::Attribute(attribute) => attribute.attr.range(),
+                    callee => callee.range(),
+                };
+
                 self.out.push(Node::Call {
                     callee: lower(&call.func),
                     args,
-                    at: call.func.range(),
+                    at,
                     statement,
                     implicit: false,
                     callbacks: callbacks.collect(),

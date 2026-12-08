@@ -123,7 +123,7 @@ main()
 ```
 
 ```text
-app.py:12:31: uncaught OSError, UnicodeDecodeError from path.read_text()
+app.py:12:36: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through load() ← main() ← app.py itself
 app.py:14:9: uncaught app.ConfigError, raised here
     gets out through load() ← main() ← app.py itself

@@ -1,4 +1,4 @@
-routes.py:7:12: uncaught OSError, UnicodeDecodeError from path.read_text()
+routes.py:7:17: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through read() ← alpha()
     gets out through read() ← zeta()
     gets out through read() ← middle() ← kappa()
