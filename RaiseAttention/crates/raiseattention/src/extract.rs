@@ -25,6 +25,7 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
     let mut walker = Walker {
         module: name,
         is_package,
+        external,
         funcs: vec![func(
             "<module>",
             "<module>",
@@ -157,6 +158,8 @@ fn func(
 struct Walker<'a> {
     module: &'a str,
     is_package: bool,
+    /// installed code, whose values aren't followed: it's big, and only ever a maybe
+    external: bool,
     funcs: Vec<Func>,
     classes: Vec<Class>,
     handled: Vec<Expr>,
@@ -348,14 +351,58 @@ impl Walker<'_> {
                 )
             {
                 let rest = Touches::of_statements(&body[index + 1..]);
-                let mut facts = Vec::new();
-                facts_of(&stmt.test, false, &mut facts);
+                let facts = self.made_sure(&stmt.test, false);
                 self.facts
                     .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
+            }
+
+            // `paths = sorted(base.glob("*"))`: what the value is, for the rest of the block
+            let assigned = match statement {
+                Stmt::Assign(assign) if assign.targets.len() == 1 => {
+                    Some((&assign.targets[0], assign.value.as_ref()))
+                }
+                Stmt::AnnAssign(assign) => assign
+                    .value
+                    .as_deref()
+                    .map(|value| (assign.target.as_ref(), value)),
+                _ => None,
+            };
+            if let Some((ast::Expr::Name(name), value)) = assigned
+                && !self.external
+            {
+                let facts = assigned_facts(&name.id, value, &self.facts);
+                // most values say nothing, so the rest is only read for the ones that do
+                if !facts.is_empty() {
+                    let rest = Touches::of_statements(&body[index + 1..]);
+                    self.facts
+                        .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
+                }
             }
         }
 
         self.facts.truncate(depth);
+    }
+
+    /// what a test coming out as `truth` makes sure of, and what that says of what's known.
+    /// `xs` being filled says the list it was taken from is filled too
+    fn made_sure(&self, test: &ast::Expr, truth: bool) -> Vec<Fact> {
+        let mut facts = Vec::new();
+        facts_of(test, truth, &mut facts);
+
+        let mut implied = Vec::new();
+        for fact in &facts {
+            if let Fact::Filled(part) = fact {
+                implied.extend(self.facts.iter().filter_map(|known| match known {
+                    Fact::Within(within, whole) if within == part => {
+                        Some(Fact::Filled(whole.clone()))
+                    }
+                    _ => None,
+                }));
+            }
+        }
+
+        facts.extend(implied);
+        facts
     }
 
     /// walk a block with what a check made sure of, less what the block undoes
@@ -363,8 +410,7 @@ impl Walker<'_> {
         let depth = self.facts.len();
         let touches = Touches::of_statements(body);
 
-        let mut facts = Vec::new();
-        facts_of(test, truth, &mut facts);
+        let facts = self.made_sure(test, truth);
         self.facts
             .extend(facts.into_iter().filter(|fact| touches.keeps(fact)));
 
@@ -405,11 +451,21 @@ impl Walker<'_> {
                 self.expression(&stmt.iter, out);
                 self.bind_each(&stmt.target, &stmt.iter);
 
-                // `for path in base.glob("*")`: each path is under base
+                // `for path in base.glob("*")`: each path is under base. what's known of what's
+                // gone over has to last the whole loop, since the body may add to it
                 let depth = self.facts.len();
                 let body = Touches::of_statements(&stmt.body);
-                self.facts
-                    .extend(listed(&stmt.target, &stmt.iter).filter(|fact| body.keeps(fact)));
+                let lasting: Vec<Fact> = self
+                    .facts
+                    .iter()
+                    .filter(|fact| body.keeps(fact))
+                    .cloned()
+                    .collect();
+                self.facts.extend(
+                    each_of(&stmt.target, &stmt.iter, &lasting)
+                        .into_iter()
+                        .filter(|fact| body.keeps(fact)),
+                );
                 self.statements(&stmt.body, out);
                 self.facts.truncate(depth);
 
@@ -433,8 +489,7 @@ impl Walker<'_> {
                 let mut before: &ast::Expr = &stmt.test;
                 for clause in &stmt.elif_else_clauses {
                     let rest = Touches::of_clauses(clause, &stmt.elif_else_clauses);
-                    let mut facts = Vec::new();
-                    facts_of(before, false, &mut facts);
+                    let facts = self.made_sure(before, false);
                     self.facts
                         .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
 
@@ -883,6 +938,11 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
 
                 let mut args = arguments(&call.arguments);
                 args.checked = checked_call(call, &self.walker.facts);
+                // `re.search(pattern, text)` for each of a list of literal patterns
+                if let Some(first) = call.arguments.args.first() {
+                    args.literal |=
+                        what(first, &self.walker.facts).contains(&Fact::Literal(ANY.into()));
+                }
 
                 self.out.push(Node::Call {
                     callee: lower(&call.func),
@@ -967,8 +1027,7 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                     self.visit_expr(value);
 
                     let rest = Touches::of_expressions(&bool_op.values[index + 1..]);
-                    let mut facts = Vec::new();
-                    facts_of(value, truth, &mut facts);
+                    let facts = self.walker.made_sure(value, truth);
                     self.walker
                         .facts
                         .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
@@ -979,7 +1038,20 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
 
             // a lambda or a generator runs later, when what was checked may not hold
             ast::Expr::Lambda(_) | ast::Expr::Generator(_) => {
-                let outer = std::mem::take(&mut self.walker.facts);
+                // but the first loop of a generator is over what's there when it's made, and
+                // what doesn't hang on any other name can't change before it runs
+                let first = match expression {
+                    ast::Expr::Generator(generator) => generator
+                        .generators
+                        .first()
+                        .map(|first| each_of(&first.target, &first.iter, &self.walker.facts))
+                        .unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                let outer = std::mem::replace(
+                    &mut self.walker.facts,
+                    first.into_iter().filter(Fact::alone).collect(),
+                );
                 match expression {
                     ast::Expr::Generator(generator) => {
                         self.comprehension(&generator.generators, &[&generator.elt]);
@@ -1021,8 +1093,7 @@ impl Expressions<'_, '_> {
         let depth = self.walker.facts.len();
         let touches = Touches::of_expressions(std::slice::from_ref(expression));
 
-        let mut facts = Vec::new();
-        facts_of(test, truth, &mut facts);
+        let facts = self.walker.made_sure(test, truth);
         self.walker
             .facts
             .extend(facts.into_iter().filter(|fact| touches.keeps(fact)));
@@ -1041,18 +1112,17 @@ impl Expressions<'_, '_> {
             self.walker.bind_each(&generator.target, &generator.iter);
             self.visit_expr(&generator.target);
 
-            if let Some(fact) = listed(&generator.target, &generator.iter) {
-                let mut rest = Touches::of_expressions(&generator.ifs);
-                for later in &generators[index + 1..] {
-                    rest.walk_comprehension(later);
-                }
-                for element in elements {
-                    rest.visit_expr(element);
-                }
-                self.walker
-                    .facts
-                    .extend(Some(fact).filter(|fact| rest.keeps(fact)));
+            let mut rest = Touches::of_expressions(&generator.ifs);
+            for later in &generators[index + 1..] {
+                rest.walk_comprehension(later);
             }
+            for element in elements {
+                rest.visit_expr(element);
+            }
+            let facts = each_of(&generator.target, &generator.iter, &self.walker.facts);
+            self.walker
+                .facts
+                .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
 
             for (at, condition) in generator.ifs.iter().enumerate() {
                 self.visit_expr(condition);
@@ -1067,8 +1137,7 @@ impl Expressions<'_, '_> {
                     rest.visit_expr(element);
                 }
 
-                let mut facts = Vec::new();
-                facts_of(condition, true, &mut facts);
+                let facts = self.walker.made_sure(condition, true);
                 self.walker
                     .facts
                     .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
@@ -1093,6 +1162,53 @@ enum Fact {
     Filled(String),
     /// `isinstance(e, X)`, so `raise e` raises an X
     Is(String, Vec<Expr>),
+    /// everything going over the first gives is what the fact says of `*`
+    Each(String, Box<Fact>),
+    /// the name of a directory's entry, never a path of its own, so joining it onto a path
+    /// keeps what that path was under
+    Entry(String),
+    /// a constant written out in the source
+    Literal(String),
+    /// the first was taken from the second, so whatever's in it is in the second too
+    Within(String, String),
+}
+
+/// what stands for each thing a container holds, in a fact about all of them
+const ANY: &str = "*";
+
+impl Fact {
+    /// whether it's a fact about this value, that another value it's passed on to has too
+    fn about(&self, name: &str) -> bool {
+        match self {
+            Fact::Relative(value, _)
+            | Fact::Filled(value)
+            | Fact::Each(value, _)
+            | Fact::Entry(value)
+            | Fact::Literal(value) => value == name,
+            _ => false,
+        }
+    }
+
+    /// the same fact, of another value
+    fn of(&self, name: &str) -> Option<Fact> {
+        Some(match self {
+            Fact::Relative(_, base) => Fact::Relative(name.into(), base.clone()),
+            Fact::Filled(_) => Fact::Filled(name.into()),
+            Fact::Each(_, each) => Fact::Each(name.into(), each.clone()),
+            Fact::Entry(_) => Fact::Entry(name.into()),
+            Fact::Literal(_) => Fact::Literal(name.into()),
+            _ => return None,
+        })
+    }
+
+    /// whether it rests on nothing that can change: a name's or a literal's text can't
+    fn alone(&self) -> bool {
+        match self {
+            Fact::Entry(_) | Fact::Literal(_) => true,
+            Fact::Each(_, each) => each.alone(),
+            _ => false,
+        }
+    }
 }
 
 /// what a value is, as text, if it's the same value every time it's written: a name, an
@@ -1216,61 +1332,408 @@ fn facts_of(test: &ast::Expr, truth: bool, facts: &mut Vec<Fact>) {
     }
 }
 
-/// what looping over a directory's listing makes sure of: that each path is under it.
-/// `base.glob()`, `base.rglob()` and `base.iterdir()` join what they find onto base
-fn listed(target: &ast::Expr, iter: &ast::Expr) -> Option<Fact> {
-    let ast::Expr::Name(name) = target else {
-        return None;
-    };
+/// the paths a path is under, itself among them, as `text` writes them
+fn bases(path: &ast::Expr, facts: &[Fact]) -> Vec<String> {
+    let mut bases: Vec<String> = text(path).into_iter().collect();
+    bases.extend(what(path, facts).into_iter().filter_map(|fact| match fact {
+        Fact::Relative(_, base) => Some(base),
+        _ => None,
+    }));
 
-    let iter = match iter {
-        ast::Expr::Call(call)
-            if matches!(call.func.as_ref(), ast::Expr::Name(name) if name.id.as_str() == "sorted")
-                && call.arguments.args.len() == 1 =>
-        {
-            &call.arguments.args[0]
+    bases
+}
+
+/// whether joining something onto a path keeps the path under where it was: a directory
+/// entry's name, or a relative path written out
+fn entry(part: &ast::Expr, facts: &[Fact]) -> bool {
+    match part {
+        ast::Expr::StringLiteral(string) => {
+            let text = string.value.to_str();
+            !text.starts_with(['/', '\\']) && !text.contains(':')
         }
-        iter => iter,
-    };
+        part => what(part, facts).contains(&Fact::Entry(ANY.into())),
+    }
+}
 
-    match iter {
-        ast::Expr::Call(call) => match call.func.as_ref() {
-            ast::Expr::Attribute(attribute)
+/// what's known of a value where it's written, as facts about `*`
+///
+/// a name's facts about the container it is aren't passed on: another name for the same
+/// list could change it without this one seeing
+fn what(value: &ast::Expr, facts: &[Fact]) -> Vec<Fact> {
+    let mut known = Vec::new();
+
+    match value {
+        ast::Expr::Name(_) | ast::Expr::Attribute(_) => {
+            if let Some(name) = text(value) {
+                let passed = facts.iter().filter(|fact| {
+                    fact.about(&name) && !matches!(fact, Fact::Each(..) | Fact::Filled(_))
+                });
+                known.extend(passed.filter_map(|fact| fact.of(ANY)));
+            }
+        }
+
+        // `Path(current)` is the same path
+        ast::Expr::Call(call)
+            if call.arguments.keywords.is_empty()
+                && call.arguments.args.len() == 1
+                && matches!(
+                    lower(&call.func).last(),
+                    Some(
+                        "Path"
+                            | "PurePath"
+                            | "PosixPath"
+                            | "PurePosixPath"
+                            | "WindowsPath"
+                            | "PureWindowsPath"
+                    )
+                ) =>
+        {
+            let path = what(&call.arguments.args[0], facts);
+            known.extend(
+                path.into_iter()
+                    .filter(|fact| matches!(fact, Fact::Relative(..) | Fact::Entry(_))),
+            );
+        }
+
+        // `here.joinpath(name)` is under here, and under whatever here is under
+        ast::Expr::Call(call)
+            if call.arguments.keywords.is_empty()
+                && !call.arguments.args.is_empty()
+                && call.arguments.args.iter().all(|part| entry(part, facts))
+                && let ast::Expr::Attribute(attribute) = call.func.as_ref()
+                && attribute.attr.id.as_str() == "joinpath" =>
+        {
+            let under = bases(&attribute.value, facts);
+            known.extend(
+                under
+                    .into_iter()
+                    .map(|base| Fact::Relative(ANY.into(), base)),
+            );
+        }
+        ast::Expr::BinOp(binary) if binary.op == Operator::Div && entry(&binary.right, facts) => {
+            let under = bases(&binary.left, facts);
+            known.extend(
+                under
+                    .into_iter()
+                    .map(|base| Fact::Relative(ANY.into(), base)),
+            );
+        }
+
+        _ => {}
+    }
+
+    if literal(value) {
+        known.push(Fact::Literal(ANY.into()));
+    }
+
+    // a container made right here, which nothing else holds
+    if let Some(each) = fresh(value, facts) {
+        known.extend(
+            each.into_iter()
+                .map(|each| Fact::Each(ANY.into(), Box::new(each))),
+        );
+        if filled(value, facts) {
+            known.push(Fact::Filled(ANY.into()));
+        }
+    }
+
+    known
+}
+
+/// what's known of each thing in a container made right here: a list, a comprehension, a
+/// `sorted()` of something, or a directory's listing
+fn fresh(value: &ast::Expr, facts: &[Fact]) -> Option<Vec<Fact>> {
+    match value {
+        ast::Expr::List(list) => Some(shared(&list.elts, facts)),
+        ast::Expr::Set(set) => Some(shared(&set.elts, facts)),
+        ast::Expr::Tuple(tuple) => Some(shared(&tuple.elts, facts)),
+        ast::Expr::ListComp(comprehension) => Some(comprehended(
+            &comprehension.generators,
+            &comprehension.elt,
+            facts,
+        )),
+        ast::Expr::SetComp(comprehension) => Some(comprehended(
+            &comprehension.generators,
+            &comprehension.elt,
+            facts,
+        )),
+
+        // `set(a) | set(b)`, `a + b`
+        ast::Expr::BinOp(binary) if matches!(binary.op, Operator::BitOr | Operator::Add) => {
+            let right = elements(&binary.right, facts);
+            let left = elements(&binary.left, facts);
+            Some(
+                left.into_iter()
+                    .filter(|fact| right.contains(fact))
+                    .collect(),
+            )
+        }
+
+        ast::Expr::Call(call) => match (call.func.as_ref(), &call.arguments.args[..]) {
+            // the same things, in another container or order
+            (ast::Expr::Name(name), [values])
+                if matches!(
+                    name.id.as_str(),
+                    "sorted" | "list" | "tuple" | "set" | "frozenset"
+                ) && (name.id.as_str() == "sorted" || call.arguments.keywords.is_empty()) =>
+            {
+                Some(elements(values, facts))
+            }
+
+            // `base.glob()`, `base.rglob()` and `base.iterdir()` join what they find onto base
+            (ast::Expr::Attribute(attribute), _)
                 if matches!(attribute.attr.id.as_str(), "glob" | "rglob" | "iterdir") =>
             {
-                Some(Fact::Relative(name.id.to_string(), text(&attribute.value)?))
+                let under = bases(&attribute.value, facts);
+                Some(
+                    under
+                        .into_iter()
+                        .map(|base| Fact::Relative(ANY.into(), base))
+                        .collect(),
+                )
+            }
+            (callee, [_]) if lower(callee).last() == Some("listdir") => {
+                Some(vec![Fact::Entry(ANY.into())])
             }
             _ => None,
         },
+
         _ => None,
     }
 }
 
-/// the classes the checks around a call rule out
-fn checked_call(call: &ast::ExprCall, facts: &[Fact]) -> Vec<String> {
-    if facts.is_empty() || !call.arguments.keywords.is_empty() {
-        return Vec::new();
+/// what's known of every member of a list, set or tuple written out
+fn shared(members: &[ast::Expr], facts: &[Fact]) -> Vec<Fact> {
+    let mut each: Option<Vec<Fact>> = None;
+
+    for member in members {
+        let known = match member {
+            ast::Expr::Starred(starred) => elements(&starred.value, facts),
+            member => what(member, facts),
+        };
+        each = Some(match each {
+            None => known,
+            Some(each) => each
+                .into_iter()
+                .filter(|fact| known.contains(fact))
+                .collect(),
+        });
     }
 
-    let fact = match (call.func.as_ref(), &call.arguments.args[..]) {
-        (ast::Expr::Attribute(attribute), [other])
-            if attribute.attr.id.as_str() == "relative_to" =>
-        {
-            match (text(&attribute.value), text(other)) {
-                (Some(path), Some(other)) => Fact::Relative(path, other),
-                _ => return Vec::new(),
-            }
+    each.unwrap_or_default()
+}
+
+/// what's known of each thing going over a value gives, as facts about `*`
+fn elements(value: &ast::Expr, facts: &[Fact]) -> Vec<Fact> {
+    match value {
+        ast::Expr::Name(_) | ast::Expr::Attribute(_) => {
+            let Some(name) = text(value) else {
+                return Vec::new();
+            };
+            facts
+                .iter()
+                .filter_map(|fact| match fact {
+                    Fact::Each(container, each) if *container == name => {
+                        Some(each.as_ref().clone())
+                    }
+                    _ => None,
+                })
+                .collect()
         }
-        (ast::Expr::Name(name), [values]) if matches!(name.id.as_str(), "min" | "max") => {
-            match text(values) {
-                Some(values) => Fact::Filled(values),
-                None => return Vec::new(),
-            }
+
+        ast::Expr::Generator(generator) => {
+            comprehended(&generator.generators, &generator.elt, facts)
         }
-        _ => return Vec::new(),
+
+        ast::Expr::Call(call) => match (call.func.as_ref(), &call.arguments.args[..]) {
+            (ast::Expr::Name(name), [values])
+                if name.id.as_str() == "reversed" && call.arguments.keywords.is_empty() =>
+            {
+                elements(values, facts)
+            }
+            // a tuple zip() gives has one item for each of what it's given, and it gives
+            // nothing when it's given nothing
+            (ast::Expr::Name(name), _) if name.id.as_str() == "zip" => {
+                vec![Fact::Filled(ANY.into())]
+            }
+            _ => fresh(value, facts).unwrap_or_default(),
+        },
+
+        value => fresh(value, facts).unwrap_or_default(),
+    }
+}
+
+/// the facts known inside a comprehension, with each of its loops' targets bound
+fn inside(generators: &[ast::Comprehension], facts: &[Fact]) -> Vec<Fact> {
+    let mut known = facts.to_vec();
+
+    for generator in generators {
+        let each = each_of(&generator.target, &generator.iter, &known);
+        let bound = Touches::of_expressions(std::slice::from_ref(&generator.target));
+        known.retain(|fact| bound.keeps(fact));
+        known.extend(each);
+    }
+
+    known
+}
+
+/// what's known of each thing a comprehension gives
+fn comprehended(
+    generators: &[ast::Comprehension],
+    element: &ast::Expr,
+    facts: &[Fact],
+) -> Vec<Fact> {
+    what(element, &inside(generators, facts))
+}
+
+/// whether going over a value is sure to give something, so `min()` and `max()` of it are
+/// of something
+fn filled(value: &ast::Expr, facts: &[Fact]) -> bool {
+    let written = |members: &[ast::Expr]| {
+        members.iter().any(|member| match member {
+            ast::Expr::Starred(starred) => filled(&starred.value, facts),
+            _ => true,
+        })
+    };
+    // every loop goes round at least once, and nothing's left out
+    let comprehension = |generators: &[ast::Comprehension]| {
+        generators.iter().enumerate().all(|(index, generator)| {
+            generator.ifs.is_empty()
+                && filled(&generator.iter, &inside(&generators[..index], facts))
+        })
     };
 
-    match facts.contains(&fact) {
+    match value {
+        ast::Expr::List(list) => written(&list.elts),
+        ast::Expr::Set(set) => written(&set.elts),
+        ast::Expr::Tuple(tuple) => written(&tuple.elts),
+        ast::Expr::ListComp(list) => comprehension(&list.generators),
+        ast::Expr::SetComp(set) => comprehension(&set.generators),
+        ast::Expr::Generator(generator) => comprehension(&generator.generators),
+
+        ast::Expr::BinOp(binary) if matches!(binary.op, Operator::BitOr | Operator::Add) => {
+            filled(&binary.left, facts) || filled(&binary.right, facts)
+        }
+
+        ast::Expr::Call(call) => match (call.func.as_ref(), &call.arguments.args[..]) {
+            (ast::Expr::Name(name), [values])
+                if matches!(
+                    name.id.as_str(),
+                    "sorted" | "list" | "tuple" | "set" | "frozenset" | "reversed"
+                ) && (name.id.as_str() == "sorted" || call.arguments.keywords.is_empty()) =>
+            {
+                filled(values, facts)
+            }
+            _ => false,
+        },
+
+        value => text(value).is_some_and(|name| facts.contains(&Fact::Filled(name))),
+    }
+}
+
+/// what binding a loop's target to each thing gone over makes sure of
+fn each_of(target: &ast::Expr, iter: &ast::Expr, facts: &[Fact]) -> Vec<Fact> {
+    match target {
+        ast::Expr::Name(name) => elements(iter, facts)
+            .into_iter()
+            .filter_map(|fact| fact.of(&name.id))
+            .collect(),
+
+        ast::Expr::Tuple(tuple) => {
+            let ast::Expr::Call(call) = iter else {
+                return Vec::new();
+            };
+            let arguments = &call.arguments.args;
+
+            match (lower(&call.func).last(), &tuple.elts[..], &arguments[..]) {
+                (Some("enumerate"), [_, each], [values]) if call.arguments.keywords.is_empty() => {
+                    each_of(each, values, facts)
+                }
+
+                // `os.walk(top)` and `top.walk()` give each directory under top, and the
+                // names of what's in it
+                (
+                    Some("walk"),
+                    [
+                        ast::Expr::Name(directory),
+                        ast::Expr::Name(directories),
+                        ast::Expr::Name(files),
+                    ],
+                    _,
+                ) => {
+                    let top = match (&arguments[..], call.func.as_ref()) {
+                        ([top], _) => top,
+                        ([], ast::Expr::Attribute(attribute)) => attribute.value.as_ref(),
+                        _ => return Vec::new(),
+                    };
+
+                    let mut known: Vec<Fact> = bases(top, facts)
+                        .into_iter()
+                        .map(|base| Fact::Relative(directory.id.to_string(), base))
+                        .collect();
+                    for names in [directories, files] {
+                        let entry = Box::new(Fact::Entry(ANY.into()));
+                        known.push(Fact::Each(names.id.to_string(), entry));
+                    }
+                    known
+                }
+
+                _ => Vec::new(),
+            }
+        }
+
+        _ => Vec::new(),
+    }
+}
+
+/// what binding a name to a value makes sure of
+fn assigned_facts(name: &str, value: &ast::Expr, facts: &[Fact]) -> Vec<Fact> {
+    let mut known: Vec<Fact> = what(value, facts)
+        .into_iter()
+        .filter_map(|fact| fact.of(name))
+        .collect();
+
+    // `busy = [s for s in steps if s.busy]` has nothing that steps doesn't
+    let generators = match value {
+        ast::Expr::ListComp(list) => Some(&list.generators),
+        ast::Expr::SetComp(set) => Some(&set.generators),
+        _ => None,
+    };
+    if let Some([generator]) = generators.map(Vec::as_slice)
+        && let Some(whole) = text(&generator.iter)
+    {
+        known.push(Fact::Within(name.into(), whole));
+    }
+
+    known
+}
+
+/// the classes the checks around a call, and where its values came from, rule out
+fn checked_call(call: &ast::ExprCall, facts: &[Fact]) -> Vec<String> {
+    let keywords = |allowed: &[&str]| {
+        call.arguments.keywords.iter().all(|keyword| {
+            keyword
+                .arg
+                .as_ref()
+                .is_some_and(|name| allowed.contains(&name.as_str()))
+        })
+    };
+
+    let ruled_out = match (call.func.as_ref(), &call.arguments.args[..]) {
+        (ast::Expr::Attribute(attribute), [other])
+            if attribute.attr.id.as_str() == "relative_to" && keywords(&[]) =>
+        {
+            text(other).is_some_and(|other| bases(&attribute.value, facts).contains(&other))
+        }
+        (ast::Expr::Name(name), [values])
+            if matches!(name.id.as_str(), "min" | "max") && keywords(&["key"]) =>
+        {
+            filled(values, facts)
+        }
+        _ => false,
+    };
+
+    match ruled_out {
         true => vec!["ValueError".into()],
         false => Vec::new(),
     }
@@ -1390,9 +1853,22 @@ impl Touches {
         };
         let bound = |a: &str| self.bound.iter().any(|b| covers(b, a));
 
+        // taken out of, handed on, or added to by a method of its own
+        let changed = |a: &str| {
+            self.emptied.iter().any(|b| covers(b, a))
+                || self.handed.iter().any(|b| covers(b, a))
+                || self.called.iter().any(|b| covers(b, a))
+        };
+
         match fact {
             Fact::Relative(path, other) => !bound(path) && !bound(other),
-            Fact::Is(value, _) => !bound(value),
+            Fact::Is(value, _) | Fact::Entry(value) | Fact::Literal(value) => !bound(value),
+            Fact::Each(container, each) => {
+                !bound(container) && !changed(container) && self.keeps(each)
+            }
+            Fact::Within(part, whole) => {
+                !bound(part) && !bound(whole) && !changed(part) && !changed(whole)
+            }
             Fact::Contains(_, container) | Fact::Filled(container) => {
                 let key = match fact {
                     Fact::Contains(key, _) => Some(key.as_str()),
@@ -1434,6 +1910,14 @@ impl<'ast> Visitor<'ast> for Touches {
             Stmt::Nonlocal(nonlocal) => self
                 .bound
                 .extend(nonlocal.names.iter().map(|name| name.id.to_string())),
+
+            // `more = paths` is another name for the same list, which may change it
+            Stmt::Assign(ast::StmtAssign { value, .. })
+            | Stmt::AnnAssign(ast::StmtAnnAssign {
+                value: Some(value), ..
+            }) if matches!(value.as_ref(), ast::Expr::Name(_) | ast::Expr::Attribute(_)) => {
+                self.handed.extend(text(value))
+            }
             _ => {}
         }
         visitor::walk_stmt(self, statement);

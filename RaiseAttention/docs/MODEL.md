@@ -62,6 +62,19 @@ something taken out of the container or the container handed to a call, a nested
 function, lambda or generator that may run later. `path.exists()` doesn't rule out
 `read_text()` failing, since the file can go in between
 
+and so can where a value came from, followed a short way inside one function: through
+plain assignment, lists, sets and tuples written out, comprehensions, `sorted()`, `list()`,
+`set()` and `reversed()`, and loops
+
+- `path.relative_to(root)` for a path from walking or globbing root, or a directory
+  entry's name joined onto one
+- `min(candidates)` of `[first, *rest]`, of a tuple `zip()` gave, or of `steps` once
+  `[s for s in steps if s.busy]` was checked
+- `re.search(pattern, text)` for each of a list of patterns written out
+
+following stops where a check stops counting, and where the list could change under
+another name: `more = paths`, or `paths` handed to a call
+
 this is as far as it goes. there's no following values around to see if a key is in a
 dict that was filled three functions away: that's a type checker's job, and where one
 can't tell either, it's a maybe

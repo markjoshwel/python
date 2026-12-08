@@ -115,9 +115,10 @@ commands here run from `RaiseAttention/`, not the repository root
   `list[X]`, `Iterator[X]`, `tuple[X, ...]`, a `@contextmanager`'s `Generator[X]`. dicts,
   `zip()`, and what installed code returns aren't, and with call results that aren't
   typed, these are most of what `check --unplaced` lists
-- nothing follows values, so a raise that guards against a bug, or a parse of data the
-  program wrote itself, are told all the same. only a check right around a call, of
-  the same names, rules something out
+- values are followed only inside one function, through assignment, lists, sets, tuples,
+  comprehensions and loops. a raise that guards against a bug, a parse of data the
+  program wrote itself, or anything that needs an argument followed into a function,
+  appending in a loop, or a module's constants, is told all the same
 - no code actions in the language server
 - findings in a project's dev scripts drown out the rest: there's no grouping by root
 - only python 3.15's standard library is mined. 3.16 was at alpha 2 when this was written
