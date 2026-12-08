@@ -37,6 +37,7 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         current: 0,
         class: None,
         caught: Vec::new(),
+        facts: Vec::new(),
         statement: TextRange::default(),
     };
 
@@ -158,6 +159,8 @@ struct Walker<'a> {
     /// the names enclosing handlers bound their exceptions to
     caught: Vec<String>,
     statement: TextRange,
+    /// what the checks around the code being walked make sure of
+    facts: Vec<Fact>,
 }
 
 impl Walker<'_> {
@@ -224,9 +227,42 @@ impl Walker<'_> {
     }
 
     fn statements(&mut self, body: &[Stmt], out: &mut Vec<Node>) {
-        for statement in body {
+        let depth = self.facts.len();
+
+        for (index, statement) in body.iter().enumerate() {
             self.statement(statement, out);
+
+            // `if not a.is_relative_to(b): return` makes sure of it for the rest of the block
+            if let Stmt::If(stmt) = statement
+                && stmt.elif_else_clauses.is_empty()
+                && matches!(
+                    stmt.body.last(),
+                    Some(Stmt::Return(_) | Stmt::Raise(_) | Stmt::Continue(_) | Stmt::Break(_))
+                )
+            {
+                let rest = Touches::of_statements(&body[index + 1..]);
+                let mut facts = Vec::new();
+                facts_of(&stmt.test, false, &mut facts);
+                self.facts
+                    .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
+            }
         }
+
+        self.facts.truncate(depth);
+    }
+
+    /// walk a block with what a check made sure of, less what the block undoes
+    fn guarded(&mut self, test: &ast::Expr, truth: bool, body: &[Stmt], out: &mut Vec<Node>) {
+        let depth = self.facts.len();
+        let touches = Touches::of_statements(body);
+
+        let mut facts = Vec::new();
+        facts_of(test, truth, &mut facts);
+        self.facts
+            .extend(facts.into_iter().filter(|fact| touches.keeps(fact)));
+
+        self.statements(body, out);
+        self.facts.truncate(depth);
     }
 
     fn statement(&mut self, statement: &Stmt, out: &mut Vec<Node>) {
@@ -268,22 +304,36 @@ impl Walker<'_> {
             Stmt::While(stmt) => {
                 self.statement = stmt.test.range();
                 self.expression(&stmt.test, out);
-                self.statements(&stmt.body, out);
+                self.guarded(&stmt.test, true, &stmt.body, out);
                 self.statements(&stmt.orelse, out);
             }
 
             Stmt::If(stmt) => {
                 self.statement = stmt.test.range();
                 self.expression(&stmt.test, out);
-                self.statements(&stmt.body, out);
+                self.guarded(&stmt.test, true, &stmt.body, out);
 
+                // each later clause runs only when every test before it was false
+                let depth = self.facts.len();
+                let mut before: &ast::Expr = &stmt.test;
                 for clause in &stmt.elif_else_clauses {
-                    if let Some(test) = &clause.test {
-                        self.statement = test.range();
-                        self.expression(test, out);
+                    let rest = Touches::of_clauses(clause, &stmt.elif_else_clauses);
+                    let mut facts = Vec::new();
+                    facts_of(before, false, &mut facts);
+                    self.facts
+                        .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
+
+                    match &clause.test {
+                        Some(test) => {
+                            self.statement = test.range();
+                            self.expression(test, out);
+                            self.guarded(test, true, &clause.body, out);
+                            before = test;
+                        }
+                        None => self.statements(&clause.body, out),
                     }
-                    self.statements(&clause.body, out);
                 }
+                self.facts.truncate(depth);
             }
 
             Stmt::Match(stmt) => {
@@ -493,11 +543,13 @@ impl Walker<'_> {
             None => self.bind(name, Bind::Func(index)),
         }
 
-        // the body is its own scope, with no class and no handlers around it
+        // the body is its own scope, with no class, no handlers and no checks around it:
+        // it runs later, when what was checked may not hold
         let outer = (
             self.current,
             self.class.take(),
             std::mem::take(&mut self.caught),
+            std::mem::take(&mut self.facts),
         );
         self.current = index;
 
@@ -505,7 +557,7 @@ impl Walker<'_> {
         self.statements(&def.body, &mut body);
         self.funcs[index as usize].body = body;
 
-        (self.current, self.class, self.caught) = outer;
+        (self.current, self.class, self.caught, self.facts) = outer;
     }
 
     fn class(&mut self, def: &ast::StmtClassDef, out: &mut Vec<Node>) {
@@ -533,9 +585,9 @@ impl Walker<'_> {
         self.bind(&def.name.id, Bind::Class(index));
 
         // statements in a class body run when the class is defined, in the enclosing function
-        let outer = self.class.replace(index);
+        let outer = (self.class.replace(index), std::mem::take(&mut self.facts));
         self.statements(&def.body, out);
-        self.class = outer;
+        (self.class, self.facts) = outer;
     }
 
     fn with(&mut self, stmt: &ast::StmtWith, out: &mut Vec<Node>) {
@@ -691,9 +743,12 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                     .map(lower)
                     .filter(|value| matches!(value, Expr::Name(_) | Expr::Attr(..)));
 
+                let mut args = arguments(&call.arguments);
+                args.checked = checked_call(call, &self.walker.facts);
+
                 self.out.push(Node::Call {
                     callee: lower(&call.func),
-                    args: arguments(&call.arguments),
+                    args,
                     at: call.func.range(),
                     statement,
                     implicit: false,
@@ -730,6 +785,7 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                         callee: Expr::Attr(Box::new(value), "__getitem__".into()),
                         args: Args {
                             positional: 1,
+                            checked: checked_subscript(subscript, &self.walker.facts),
                             ..Args::default()
                         },
                         at: subscript.range(),
@@ -746,6 +802,60 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                     .assign(&named.target, Bind::Value(lower(&named.value)));
             }
 
+            // `min(xs) if xs else 0`
+            ast::Expr::If(ternary) => {
+                self.visit_expr(&ternary.test);
+                self.checked(&ternary.test, true, &ternary.body);
+                self.checked(&ternary.test, false, &ternary.orelse);
+            }
+
+            // `xs and min(xs)`: each operand runs only when the ones before it allowed it
+            ast::Expr::BoolOp(bool_op) => {
+                let depth = self.walker.facts.len();
+                let truth = bool_op.op == ast::BoolOp::And;
+
+                for (index, value) in bool_op.values.iter().enumerate() {
+                    self.visit_expr(value);
+
+                    let rest = Touches::of_expressions(&bool_op.values[index + 1..]);
+                    let mut facts = Vec::new();
+                    facts_of(value, truth, &mut facts);
+                    self.walker
+                        .facts
+                        .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
+                }
+
+                self.walker.facts.truncate(depth);
+            }
+
+            // a lambda or a generator runs later, when what was checked may not hold
+            ast::Expr::Lambda(_) | ast::Expr::Generator(_) => {
+                let outer = std::mem::take(&mut self.walker.facts);
+                match expression {
+                    ast::Expr::Generator(generator) => {
+                        self.comprehension(&generator.generators, &[&generator.elt]);
+                    }
+                    _ => visitor::walk_expr(self, expression),
+                }
+                self.walker.facts = outer;
+            }
+
+            ast::Expr::ListComp(comprehension) => {
+                self.comprehension(&comprehension.generators, &[&comprehension.elt]);
+            }
+            ast::Expr::SetComp(comprehension) => {
+                self.comprehension(&comprehension.generators, &[&comprehension.elt]);
+            }
+            ast::Expr::DictComp(comprehension) => {
+                let elements: Vec<&ast::Expr> = comprehension
+                    .key
+                    .as_deref()
+                    .into_iter()
+                    .chain([comprehension.value.as_ref()])
+                    .collect();
+                self.comprehension(&comprehension.generators, &elements);
+            }
+
             _ => visitor::walk_expr(self, expression),
         }
     }
@@ -753,6 +863,432 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
     fn visit_comprehension(&mut self, comprehension: &'ast ast::Comprehension) {
         self.walker.bind_opaque(&comprehension.target);
         visitor::walk_comprehension(self, comprehension);
+    }
+}
+
+impl Expressions<'_, '_> {
+    /// walk an expression with what a check made sure of, less what the expression undoes
+    fn checked(&mut self, test: &ast::Expr, truth: bool, expression: &ast::Expr) {
+        let depth = self.walker.facts.len();
+        let touches = Touches::of_expressions(std::slice::from_ref(expression));
+
+        let mut facts = Vec::new();
+        facts_of(test, truth, &mut facts);
+        self.walker
+            .facts
+            .extend(facts.into_iter().filter(|fact| touches.keeps(fact)));
+
+        self.visit_expr(expression);
+        self.walker.facts.truncate(depth);
+    }
+
+    /// `[p.relative_to(b) for p in ps if p.is_relative_to(b)]`: each `if` makes sure of
+    /// something for what comes after it
+    fn comprehension(&mut self, generators: &[ast::Comprehension], elements: &[&ast::Expr]) {
+        let depth = self.walker.facts.len();
+
+        for (index, generator) in generators.iter().enumerate() {
+            self.visit_expr(&generator.iter);
+            self.walker.bind_opaque(&generator.target);
+            self.visit_expr(&generator.target);
+
+            for (at, condition) in generator.ifs.iter().enumerate() {
+                self.visit_expr(condition);
+
+                // what runs after this check, for as long as the check holds: the later
+                // checks, the later loops, and the elements
+                let mut rest = Touches::of_expressions(&generator.ifs[at + 1..]);
+                for later in &generators[index + 1..] {
+                    rest.walk_comprehension(later);
+                }
+                for element in elements {
+                    rest.visit_expr(element);
+                }
+
+                let mut facts = Vec::new();
+                facts_of(condition, true, &mut facts);
+                self.walker
+                    .facts
+                    .extend(facts.into_iter().filter(|fact| rest.keeps(fact)));
+            }
+        }
+
+        for element in elements {
+            self.visit_expr(element);
+        }
+        self.walker.facts.truncate(depth);
+    }
+}
+
+/// something a check made sure of, about values written as `text` gives them
+#[derive(Clone, Debug, PartialEq)]
+enum Fact {
+    /// `a.is_relative_to(b)`, so `a.relative_to(b)` can't raise ValueError
+    Relative(String, String),
+    /// `key in d`, so `d[key]` can't raise KeyError
+    Contains(String, String),
+    /// `xs` or `len(xs)` was true, so `min(xs)` and `max(xs)` aren't of nothing
+    Filled(String),
+}
+
+/// what a value is, as text, if it's the same value every time it's written: a name, an
+/// attribute of one, a `.joinpath()` of those, or a string or whole number
+fn text(expression: &ast::Expr) -> Option<String> {
+    match expression {
+        ast::Expr::Name(name) => Some(name.id.to_string()),
+        ast::Expr::Attribute(attribute) => {
+            Some(format!("{}.{}", text(&attribute.value)?, attribute.attr.id))
+        }
+        ast::Expr::Call(call)
+            if call.arguments.keywords.is_empty()
+                && matches!(call.func.as_ref(), ast::Expr::Attribute(attribute) if attribute.attr.id.as_str() == "joinpath") =>
+        {
+            let ast::Expr::Attribute(attribute) = call.func.as_ref() else {
+                return None;
+            };
+            let parts: Option<Vec<String>> = call.arguments.args.iter().map(text).collect();
+            Some(format!(
+                "{}.joinpath({})",
+                text(&attribute.value)?,
+                parts?.join(", ")
+            ))
+        }
+        ast::Expr::StringLiteral(string) => Some(format!("{:?}", string.value.to_str())),
+        ast::Expr::NumberLiteral(number) => match &number.value {
+            Number::Int(int) => Some(int.to_string()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// what a test makes sure of when it comes out as `truth`
+fn facts_of(test: &ast::Expr, truth: bool, facts: &mut Vec<Fact>) {
+    match test {
+        // `a and b` being true, or `a or b` being false, says the same of every operand
+        ast::Expr::BoolOp(bool_op) if (bool_op.op == ast::BoolOp::And) == truth => {
+            for value in &bool_op.values {
+                facts_of(value, truth, facts);
+            }
+        }
+
+        ast::Expr::UnaryOp(unary) if unary.op == ast::UnaryOp::Not => {
+            facts_of(&unary.operand, !truth, facts)
+        }
+
+        ast::Expr::Call(call) if truth && call.arguments.keywords.is_empty() => {
+            match (call.func.as_ref(), &call.arguments.args[..]) {
+                (ast::Expr::Attribute(attribute), [other])
+                    if attribute.attr.id.as_str() == "is_relative_to" =>
+                {
+                    if let (Some(path), Some(other)) = (text(&attribute.value), text(other)) {
+                        facts.push(Fact::Relative(path, other));
+                    }
+                }
+                (ast::Expr::Name(name), [value]) if name.id.as_str() == "len" => {
+                    facts.extend(text(value).map(Fact::Filled));
+                }
+                _ => {}
+            }
+        }
+
+        ast::Expr::Compare(compare) if compare.ops.len() == 1 => {
+            let [left, right] = &compare.operands[..] else {
+                return;
+            };
+            let length = |side: &ast::Expr| match side {
+                ast::Expr::Call(call)
+                    if matches!(call.func.as_ref(), ast::Expr::Name(name) if name.id.as_str() == "len")
+                        && call.arguments.keywords.is_empty()
+                        && call.arguments.args.len() == 1 =>
+                {
+                    text(&call.arguments.args[0])
+                }
+                _ => None,
+            };
+            let number = |side: &ast::Expr| match side {
+                ast::Expr::NumberLiteral(number) => match &number.value {
+                    Number::Int(int) => int.as_u64(),
+                    _ => None,
+                },
+                _ => None,
+            };
+
+            match (compare.ops[0], truth) {
+                (ast::CmpOp::In, true) | (ast::CmpOp::NotIn, false) => {
+                    if let (Some(key), Some(container)) = (text(left), text(right)) {
+                        facts.push(Fact::Contains(key, container));
+                    }
+                }
+
+                // len(xs) > 0, len(xs) >= 1, len(xs) != 0, and len(xs) == 0 being false
+                (ast::CmpOp::Gt, true) | (ast::CmpOp::NotEq, true) | (ast::CmpOp::Eq, false)
+                    if number(right) == Some(0) =>
+                {
+                    facts.extend(length(left).map(Fact::Filled));
+                }
+                (ast::CmpOp::GtE, true) if number(right) == Some(1) => {
+                    facts.extend(length(left).map(Fact::Filled));
+                }
+                _ => {}
+            }
+        }
+
+        ast::Expr::Name(_) | ast::Expr::Attribute(_) if truth => {
+            facts.extend(text(test).map(Fact::Filled));
+        }
+
+        _ => {}
+    }
+}
+
+/// the classes the checks around a call rule out
+fn checked_call(call: &ast::ExprCall, facts: &[Fact]) -> Vec<String> {
+    if facts.is_empty() || !call.arguments.keywords.is_empty() {
+        return Vec::new();
+    }
+
+    let fact = match (call.func.as_ref(), &call.arguments.args[..]) {
+        (ast::Expr::Attribute(attribute), [other])
+            if attribute.attr.id.as_str() == "relative_to" =>
+        {
+            match (text(&attribute.value), text(other)) {
+                (Some(path), Some(other)) => Fact::Relative(path, other),
+                _ => return Vec::new(),
+            }
+        }
+        (ast::Expr::Name(name), [values]) if matches!(name.id.as_str(), "min" | "max") => {
+            match text(values) {
+                Some(values) => Fact::Filled(values),
+                None => return Vec::new(),
+            }
+        }
+        _ => return Vec::new(),
+    };
+
+    match facts.contains(&fact) {
+        true => vec!["ValueError".into()],
+        false => Vec::new(),
+    }
+}
+
+/// the classes the checks around `d[key]` rule out
+fn checked_subscript(subscript: &ast::ExprSubscript, facts: &[Fact]) -> Vec<String> {
+    match (text(&subscript.slice), text(&subscript.value)) {
+        (Some(key), Some(container)) => match facts.contains(&Fact::Contains(key, container)) {
+            true => vec!["KeyError".into()],
+            false => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+
+/// builtins that leave what they're handed as it was
+const LEAVES: &[&str] = &[
+    "len",
+    "min",
+    "max",
+    "sorted",
+    "sum",
+    "any",
+    "all",
+    "list",
+    "tuple",
+    "set",
+    "frozenset",
+    "dict",
+    "str",
+    "repr",
+    "int",
+    "float",
+    "bool",
+    "isinstance",
+    "hasattr",
+    "getattr",
+    "print",
+    "enumerate",
+    "zip",
+    "reversed",
+    "abs",
+    "round",
+    "format",
+    "id",
+    "hash",
+    "type",
+];
+
+/// methods that take something out of what they're called on
+const EMPTIES: &[&str] = &[
+    "pop",
+    "popitem",
+    "popleft",
+    "clear",
+    "remove",
+    "discard",
+    "__delitem__",
+];
+
+/// what a stretch of code may undo of a check before it: names bound again, things taken
+/// out of containers, and objects handed to code that may change them
+#[derive(Default)]
+struct Touches {
+    /// names and attributes assigned, deleted, or bound by a loop, import or def
+    bound: Vec<String>,
+    /// containers something was taken out of
+    emptied: Vec<String>,
+    /// objects whose methods were called
+    called: Vec<String>,
+    /// objects handed to a call that may change them
+    handed: Vec<String>,
+}
+
+impl Touches {
+    fn of_statements(body: &[Stmt]) -> Touches {
+        let mut touches = Touches::default();
+        touches.visit_body(body);
+        touches
+    }
+
+    fn of_expressions(expressions: &[ast::Expr]) -> Touches {
+        let mut touches = Touches::default();
+        for expression in expressions {
+            touches.visit_expr(expression);
+        }
+        touches
+    }
+
+    /// the clauses of an `if` from this one on
+    fn of_clauses(clause: &ast::ElifElseClause, clauses: &[ast::ElifElseClause]) -> Touches {
+        let mut touches = Touches::default();
+        let from = clauses
+            .iter()
+            .position(|other| std::ptr::eq(other, clause))
+            .unwrap_or(0);
+
+        for clause in &clauses[from..] {
+            if let Some(test) = &clause.test {
+                touches.visit_expr(test);
+            }
+            touches.visit_body(&clause.body);
+        }
+        touches
+    }
+
+    fn walk_comprehension(&mut self, comprehension: &ast::Comprehension) {
+        visitor::walk_comprehension(self, comprehension);
+    }
+
+    /// whether a fact still holds after this code
+    fn keeps(&self, fact: &Fact) -> bool {
+        // `b` is `a`, or something `a` hangs off of
+        let covers = |b: &str, a: &str| {
+            a == b || a.starts_with(&format!("{b}.")) || a.starts_with(&format!("{b}("))
+        };
+        let bound = |a: &str| self.bound.iter().any(|b| covers(b, a));
+
+        match fact {
+            Fact::Relative(path, other) => !bound(path) && !bound(other),
+            Fact::Contains(_, container) | Fact::Filled(container) => {
+                let key = match fact {
+                    Fact::Contains(key, _) => Some(key.as_str()),
+                    _ => None,
+                };
+
+                !bound(container)
+                    && !key.is_some_and(bound)
+                    && !self.emptied.iter().any(|b| covers(b, container))
+                    && !self.handed.iter().any(|b| covers(b, container))
+                    // a method of what the container hangs off of may change it
+                    && !self
+                        .called
+                        .iter()
+                        .any(|b| b != container && covers(b, container))
+            }
+        }
+    }
+}
+
+impl<'ast> Visitor<'ast> for Touches {
+    fn visit_stmt(&mut self, statement: &'ast Stmt) {
+        match statement {
+            Stmt::FunctionDef(def) => self.bound.push(def.name.id.to_string()),
+            Stmt::ClassDef(def) => self.bound.push(def.name.id.to_string()),
+            Stmt::Import(import) => self.bound.extend(import.names.iter().map(|alias| {
+                let name = alias.asname.as_ref().unwrap_or(&alias.name).id.as_str();
+                name.split('.').next().unwrap_or(name).to_string()
+            })),
+            Stmt::ImportFrom(import) => self.bound.extend(
+                import
+                    .names
+                    .iter()
+                    .map(|alias| alias.asname.as_ref().unwrap_or(&alias.name).id.to_string()),
+            ),
+            Stmt::Global(global) => self
+                .bound
+                .extend(global.names.iter().map(|name| name.id.to_string())),
+            Stmt::Nonlocal(nonlocal) => self
+                .bound
+                .extend(nonlocal.names.iter().map(|name| name.id.to_string())),
+            _ => {}
+        }
+        visitor::walk_stmt(self, statement);
+    }
+
+    fn visit_expr(&mut self, expression: &'ast ast::Expr) {
+        match expression {
+            ast::Expr::Name(name) if !name.ctx.is_load() => self.bound.push(name.id.to_string()),
+            ast::Expr::Attribute(attribute) if !attribute.ctx.is_load() => {
+                self.bound
+                    .extend(text(expression).or_else(|| text(&attribute.value)));
+            }
+            // `d[key] = value`, `del d[key]`, `xs[:] = []`
+            ast::Expr::Subscript(subscript) if !subscript.ctx.is_load() => {
+                self.emptied.extend(text(&subscript.value));
+            }
+            ast::Expr::Call(call) => {
+                if let ast::Expr::Attribute(attribute) = call.func.as_ref()
+                    && let Some(owner) = text(&attribute.value)
+                {
+                    match EMPTIES.contains(&attribute.attr.id.as_str()) {
+                        true => self.emptied.push(owner),
+                        false => self.called.push(owner),
+                    }
+                }
+
+                let leaves = matches!(call.func.as_ref(), ast::Expr::Name(name) if LEAVES.contains(&name.id.as_str()));
+                if !leaves {
+                    let values = call
+                        .arguments
+                        .args
+                        .iter()
+                        .chain(call.arguments.keywords.iter().map(|keyword| &keyword.value));
+                    self.handed.extend(values.filter_map(text));
+                }
+            }
+            _ => {}
+        }
+        visitor::walk_expr(self, expression);
+    }
+
+    fn visit_except_handler(&mut self, handler: &'ast ast::ExceptHandler) {
+        let ast::ExceptHandler::ExceptHandler(handler) = handler;
+        self.bound
+            .extend(handler.name.as_ref().map(|name| name.id.to_string()));
+        if let Some(class) = &handler.type_ {
+            self.visit_expr(class);
+        }
+        self.visit_body(&handler.body);
+    }
+
+    fn visit_pattern(&mut self, pattern: &'ast ast::Pattern) {
+        let name = match pattern {
+            ast::Pattern::MatchAs(pattern) => pattern.name.as_ref(),
+            ast::Pattern::MatchStar(pattern) => pattern.name.as_ref(),
+            ast::Pattern::MatchMapping(pattern) => pattern.rest.as_ref(),
+            _ => None,
+        };
+        self.bound.extend(name.map(|name| name.id.to_string()));
+        visitor::walk_pattern(self, pattern);
     }
 }
 
@@ -857,6 +1393,7 @@ fn arguments(arguments: &ast::Arguments) -> Args {
         first: arguments.args.first().map(lower),
         memory: false,
         python: None,
+        checked: Vec::new(),
     }
 }
 

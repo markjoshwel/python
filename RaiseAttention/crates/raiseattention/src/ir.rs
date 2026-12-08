@@ -97,6 +97,9 @@ pub struct Args {
     pub memory: bool,
     /// the oldest python the project supports, from its `requires-python`. linking sets it
     pub python: Option<(u8, u8)>,
+    /// classes a check around the call rules out: `ValueError` from `a.relative_to(b)` inside
+    /// `if a.is_relative_to(b):`
+    pub checked: Vec<String>,
 }
 
 #[derive(Clone, Debug)]

@@ -1046,7 +1046,7 @@ impl<'w> Linker<'w> {
                 .know
                 .raises(name)?
                 .iter()
-                .filter(|raise| raise.applies(args))
+                .filter(|raise| raise.applies(args) && !args.checked.contains(&raise.class))
             {
                 // an entry may say a generic class is the world's fault, as int()'s ValueError is
                 // when the project parses its input. inside installed code that's not ours to say

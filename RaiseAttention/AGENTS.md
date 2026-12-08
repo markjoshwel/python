@@ -102,8 +102,9 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
   like roots, which is right by accident
 - no typing of loop variables, comprehension variables or generics. with call results
   that aren't typed, these are most of what `check --unplaced` lists
-- nothing follows values, so a raise that guards against a bug, a parse of data the
-  program wrote itself, or `min(x) if x else 0` are told all the same
+- nothing follows values, so a raise that guards against a bug, or a parse of data the
+  program wrote itself, are told all the same. only a check right around a call, of
+  the same names, rules something out
 - `raise error` after `isinstance(error, X)` in a handler re-raises all it caught, not X
 - the same class from the same call keeps the kind it came with first, so a docstring's
   condition can lose to a maybe its package's source raises too

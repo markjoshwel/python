@@ -48,8 +48,21 @@ what a call is given can rule an exception out, or in
 - `int("42")` and `re.compile("a+")` are given constants, which are right or they're bugs
 - `int(sys.argv[1])` is given text from outside, so it's a condition at any level
 
+and so can a check right around it, of the same names
+
+- `a.relative_to(b)` inside `if a.is_relative_to(b):`, or after
+  `if not a.is_relative_to(b): return`, can't raise `ValueError`
+- `os.environ[key]` inside `if key in os.environ:` can't raise `KeyError`
+- `min(xs) if xs else 0` and `len(xs) > 0 and max(xs)` aren't of nothing
+
+a check stops counting where what it was about could have changed: a name bound again,
+something taken out of the container or the container handed to a call, a nested
+function, lambda or generator that may run later. `path.exists()` doesn't rule out
+`read_text()` failing, since the file can go in between
+
 this is as far as it goes. there's no following values around to see if a key is in a
-dict: that's a type checker's job, and where one can't tell either, it's a maybe
+dict that was filled three functions away: that's a type checker's job, and where one
+can't tell either, it's a maybe
 
 ## 3. does it get out?
 
