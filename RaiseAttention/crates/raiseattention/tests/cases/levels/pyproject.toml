@@ -1,0 +1,6 @@
+[tool.raiseattention]
+level = "normal"
+
+[[tool.raiseattention.overrides]]
+paths = ["pedantic/**"]
+level = "pedantic"

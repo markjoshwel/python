@@ -1,0 +1,8 @@
+[workspace]
+resolver = "3"
+members = ["crates/raiseattention"]
+exclude = ["editors/zed"]
+
+[profile.release]
+lto = "thin"
+strip = true

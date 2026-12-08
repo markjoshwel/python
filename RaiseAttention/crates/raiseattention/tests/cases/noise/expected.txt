@@ -1,0 +1,3 @@
+nothing gets out uncaught
+calls it couldn't place:
+    noise.py:25:43: ….get()

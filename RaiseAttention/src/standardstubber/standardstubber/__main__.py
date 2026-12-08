@@ -1,8 +1,9 @@
-"""entry point for running standardstubber as a module."""
+"""
+standardstubber: what the standard library raises, by its own account
+  with all my heart, 2026, mark joshwel <mark@joshwel.co>
+  SPDX-License-Identifier: Unlicense OR 0BSD
+"""
 
-import sys
+from . import main
 
-from .cli import main
-
-if __name__ == "__main__":
-    sys.exit(main())
+raise SystemExit(main())

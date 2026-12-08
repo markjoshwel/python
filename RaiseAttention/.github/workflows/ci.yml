@@ -107,10 +107,22 @@ jobs:
         with:
           version: 'latest'
           enable-cache: true
-      - name: install dependencies
-        run: uv sync --dev --extra dev
-      - name: run all tests
+      - name: run the libraries' tests
         run: |
-          uv run pytest tests -v --tb=short
-          uv run pytest src/libsoulsearching/tests -v --tb=short
-          uv run pytest src/libsightseeing/tests -v --tb=short
+          uv run --no-project --with pytest --with ./src/libsoulsearching pytest src/libsoulsearching/tests -v --tb=short
+          uv run --no-project --with pytest --with ./src/libsightseeing pytest src/libsightseeing/tests -v --tb=short
+
+  # the checker itself
+  checker:
+    name: 'checker: cargo on ${{ matrix.os }}'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      # rustup reads the toolchain from rust-toolchain.toml
+      - run: rustup show
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test

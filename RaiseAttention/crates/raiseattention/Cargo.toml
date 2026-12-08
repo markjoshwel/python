@@ -1,0 +1,23 @@
+[package]
+name = "raiseattention"
+version = "2026.12.9-beta.1"
+edition = "2024"
+rust-version = "1.98"
+description = "where haven't you caught your exceptions? an uncaught exception checker for python"
+license = "Unlicense OR 0BSD"
+repository = "https://github.com/markjoshwel/RaiseAttention"
+readme = "../../README.md"
+
+[dependencies]
+# ruff's parser, pinned: its crates make no stability promise
+ruff_python_ast = "=0.0.23"
+ruff_python_parser = "=0.0.23"
+ruff_text_size = "=0.0.23"
+clap = { version = "4", features = ["derive"] }
+ignore = "0.4"
+globset = "0.4"
+lsp-server = "0.10"
+lsp-types = "0.97"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"

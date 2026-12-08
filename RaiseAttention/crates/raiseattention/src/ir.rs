@@ -1,0 +1,254 @@
+//! the skeleton of a python module: only what exception flow needs
+//!
+//! extraction boils a file down to functions, classes, name bindings and a tree
+//! of calls, raises and handlers. nothing here knows about any other file, so a
+//! module's skeleton only changes when its own source does
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+
+use ruff_text_size::TextRange;
+
+/// an expression, as far as name resolution cares
+#[derive(Clone, Debug, PartialEq)]
+pub enum Expr {
+    Name(String),
+    Attr(Box<Expr>, String),
+    /// the result of calling the inner expression
+    Call(Box<Expr>),
+    Tuple(Vec<Expr>),
+    /// a container of instances of the inner class, as an annotation says: `list[Path]`,
+    /// `Iterator[Path]`, or the `Generator[Connection]` a `@contextmanager` is written as
+    Many(Box<Expr>),
+    /// one of what going over the inner expression gives: `x` in `for x in xs`
+    Each(Box<Expr>),
+    Unknown,
+}
+
+impl Expr {
+    /// the last name in a dotted chain: `a.b.C` and `C()` are both `C`
+    pub fn last(&self) -> Option<&str> {
+        match self {
+            Expr::Name(name) | Expr::Attr(_, name) => Some(name),
+            Expr::Call(inner) => inner.last(),
+            _ => None,
+        }
+    }
+
+    /// how the expression reads in source, near enough for a message
+    pub fn render(&self) -> String {
+        match self {
+            Expr::Name(name) => name.clone(),
+            Expr::Attr(base, name) => match base.as_ref() {
+                Expr::Unknown => format!("….{name}"),
+                base => format!("{}.{name}", base.render()),
+            },
+            Expr::Call(inner) => format!("{}()", inner.render()),
+            Expr::Tuple(_) => "(…)".into(),
+            Expr::Many(inner) => format!("[{}]", inner.render()),
+            Expr::Each(inner) => format!("each of {}", inner.render()),
+            Expr::Unknown => "…".into(),
+        }
+    }
+}
+
+/// `from module import name`, or `import module` when there's no name
+#[derive(Clone, Debug, PartialEq)]
+pub struct Import {
+    pub module: String,
+    pub name: Option<String>,
+}
+
+/// one thing a name may be bound to
+#[derive(Clone, Debug, PartialEq)]
+pub enum Bind {
+    /// `x: T`, so an instance of T
+    Annot(Expr),
+    /// `x = value`
+    Value(Expr),
+    /// `with value as x`
+    Enter(Expr),
+    Func(u32),
+    Class(u32),
+    Import(Import),
+    /// the first parameter of a method
+    SelfOf(u32),
+    /// the first parameter of a classmethod
+    ClsOf(u32),
+    /// bound, but to nothing we can follow: a bare parameter, a loop variable
+    Opaque,
+}
+
+/// whether a keyword argument's value is known to be truthy or falsy
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Truth {
+    True,
+    False,
+    Unknown,
+}
+
+/// the shape of a call's arguments, enough to rule exceptions in or out
+#[derive(Clone, Debug, Default)]
+pub struct Args {
+    pub positional: u8,
+    pub keywords: Vec<(String, Truth)>,
+    /// every argument is a literal constant, so the call can't be fed bad outside data
+    pub literal: bool,
+    /// the first argument is provably a number, not text
+    pub numeric: bool,
+    /// the first argument comes straight from outside: `input()`, `sys.argv`, `os.environ`
+    pub outside: bool,
+    /// the first argument, for what linking can tell of it
+    pub first: Option<Expr>,
+    /// the first argument is a buffer in memory, not a file. linking sets it
+    pub memory: bool,
+    /// the oldest python the project supports, from its `requires-python`. linking sets it
+    pub python: Option<(u8, u8)>,
+    /// classes a check around the call rules out: `ValueError` from `a.relative_to(b)` inside
+    /// `if a.is_relative_to(b):`
+    pub checked: Vec<String>,
+    /// there are arguments, and every one, keywords too, is a literal or an ALL_CAPS constant
+    pub constants: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum Raised {
+    Class(Expr),
+    /// a bare `raise`, or `raise e` of the handler's own exception
+    Again,
+    /// `raise e` of the handler's own exception inside `if isinstance(e, X):`, which can only
+    /// be an X
+    Only(Vec<Expr>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Handler {
+    /// None is a bare `except:`
+    pub classes: Option<Vec<Expr>>,
+    pub body: Vec<Node>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Node {
+    Call {
+        callee: Expr,
+        args: Args,
+        /// the callee expression, which is what gets underlined
+        at: TextRange,
+        /// the whole statement, for ignore comments on its last line
+        statement: TextRange,
+        /// not a call in the source: `x[key]` or a `with` entering and exiting
+        implicit: bool,
+        /// arguments that may be functions the callee will call
+        callbacks: Vec<Expr>,
+    },
+    /// an attribute read, which is a call if the attribute is a property
+    Access {
+        expr: Expr,
+        at: TextRange,
+        statement: TextRange,
+    },
+    Raise {
+        what: Raised,
+        at: TextRange,
+        statement: TextRange,
+    },
+    Try {
+        body: Vec<Node>,
+        handlers: Vec<Handler>,
+        orelse: Vec<Node>,
+        finally: Vec<Node>,
+    },
+    /// `with suppress(...)`
+    Suppress { classes: Vec<Expr>, body: Vec<Node> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FnKind {
+    Plain,
+    Static,
+    ClassMethod,
+    Property,
+}
+
+#[derive(Clone, Debug)]
+pub struct Func {
+    pub name: String,
+    pub qualname: String,
+    /// the name in the `def` line. empty for a module's own body
+    pub def: TextRange,
+    pub class: Option<u32>,
+    /// the enclosing function, which is the module body (function 0) at the top level
+    pub parent: Option<u32>,
+    pub kind: FnKind,
+    pub returns: Option<Expr>,
+    /// exceptions the docstring's raises section declares
+    pub declared: Vec<String>,
+    pub locals: HashMap<String, Vec<Bind>>,
+    pub body: Vec<Node>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Class {
+    pub name: String,
+    pub bases: Vec<Expr>,
+    pub methods: HashMap<String, u32>,
+    /// attribute bindings, each with the function whose scope its expression reads from
+    pub attrs: HashMap<String, Vec<(u32, Bind)>>,
+    /// the function the class statement sits in
+    pub scope: u32,
+}
+
+/// a `# ra: ignore[...]` comment
+#[derive(Clone, Debug, Default)]
+pub struct Ignore {
+    pub classes: Vec<String>,
+    /// the comment's own place, to complain at when it has no brackets
+    pub at: TextRange,
+    pub bare: bool,
+}
+
+#[derive(Debug)]
+pub struct Module {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_package: bool,
+    /// installed, not the project's own: never reported on, only read
+    pub external: bool,
+    /// how many imports away from the project's own code
+    pub depth: u8,
+    pub source: String,
+    /// where each line starts
+    pub lines: Vec<u32>,
+    /// function 0 is the module's own body, and its locals are the module's names
+    pub funcs: Vec<Func>,
+    pub classes: Vec<Class>,
+    /// ignore comments by line, counted from 0
+    pub ignores: BTreeMap<u32, Ignore>,
+    /// a `# ra: strict` style comment for the whole file
+    pub level: Option<crate::know::Level>,
+    /// classes a framework was told to handle: `@app.exception_handler(X)`
+    pub handled: Vec<Expr>,
+}
+
+impl Module {
+    /// the line of an offset, counted from 0
+    pub fn line(&self, offset: u32) -> u32 {
+        self.lines
+            .partition_point(|start| *start <= offset)
+            .saturating_sub(1) as u32
+    }
+
+    /// line and column of an offset, both counted from 1, the column in characters
+    pub fn position(&self, offset: u32) -> (u32, u32) {
+        let line = self.line(offset);
+        let start = self.lines[line as usize] as usize;
+        let end = (offset as usize).min(self.source.len());
+        let column = self
+            .source
+            .get(start..end)
+            .map_or(0, |text| text.chars().count());
+
+        (line + 1, column as u32 + 1)
+    }
+}

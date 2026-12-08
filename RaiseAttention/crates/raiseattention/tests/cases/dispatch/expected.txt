@@ -1,0 +1,17 @@
+dispatch.py:21:16: uncaught OSError from self.root.joinpath().read_bytes()
+    gets out through FolderStore.get() ← through_a_protocol()
+dispatch.py:24:9: uncaught OSError from self.root.joinpath().write_bytes()
+    gets out through FolderStore.put()
+dispatch.py:28:16: uncaught OSError from self.root.stat()
+    gets out through FolderStore.size() ← through_an_attribute()
+dispatch.py:37:13: uncaught dispatch.StoreError, raised here
+    gets out through MemoryStore.get() ← through_a_protocol()
+dispatch.py:54:9: uncaught dispatch.StoreError, raised here
+    gets out through Loud.step() ← Base.run() ← through_a_base()
+dispatch.py:59:9: uncaught OSError from Path().touch()
+    gets out through Report.__enter__() ← through_a_with()
+dispatch.py:85:12: uncaught OSError, UnicodeDecodeError from somewhere.read_text()
+    gets out through by_name_alone()
+7 places let exceptions out uncaught
+calls it couldn't place:
+    dispatch.py:85:12: somewhere.read_text()

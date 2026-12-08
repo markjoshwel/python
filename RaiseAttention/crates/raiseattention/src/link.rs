@@ -1,0 +1,1346 @@
+//! skeletons to a call graph: working out what every name, call and handler refers to
+//!
+//! there's no type checker here, only what a reader could tell at a glance:
+//! imports, annotations, `x = Class()`, `self`, and what a known call returns.
+//! when the object a method is called on can't be told, its name alone may do,
+//! see `Linker::duck`
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::rc::Rc;
+
+use ruff_text_size::TextRange;
+
+use crate::ir::{Bind, Expr, FnKind, Handler, Import, Module, Node, Raised};
+use crate::know::{Kind, kind_of, kind_of_own, kind_of_read};
+use crate::world::World;
+
+/// exception classes with their kinds
+type Raises = Vec<(String, Kind)>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FnRef {
+    pub module: u32,
+    pub index: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ClassRef {
+    pub module: u32,
+    pub index: u32,
+}
+
+/// what an expression turned out to be
+#[derive(Clone, Debug, PartialEq)]
+enum Val {
+    Module(u32),
+    Func(FnRef),
+    Class(ClassRef),
+    Instance(ClassRef),
+    /// something outside the project, by its dotted name
+    Ext(String),
+    ExtInstance(String),
+    /// a container of these, as an annotation says
+    Many(Box<Val>),
+    /// `super()` in a method of this class
+    Super(ClassRef),
+    Unknown,
+}
+
+/// where an attribute of a class comes from
+enum Found {
+    Method(FnRef),
+    Attr(FnRef, Bind),
+    /// not in any class we can read, but one of them inherits from this
+    Ext(String),
+    Nothing,
+}
+
+/// a place in the project's own code where exceptions enter: a raise, or a call out
+#[derive(Clone, Debug)]
+pub struct Origin {
+    pub function: FnRef,
+    pub at: TextRange,
+    pub statement: TextRange,
+    /// how the place reads: `json.loads()`, `raise`
+    pub what: String,
+}
+
+/// the origin of everything that happens inside installed code, which nobody's shown
+pub const ELSEWHERE: u32 = u32::MAX;
+
+#[derive(Clone, Debug)]
+pub enum Linked {
+    Raise {
+        class: String,
+        kind: Kind,
+        origin: u32,
+    },
+    Call {
+        targets: Vec<FnRef>,
+        raises: Vec<(String, Kind)>,
+        origin: u32,
+    },
+    /// a re-raise of what the handler caught: all of it, or only what's one of these
+    Again(Option<Vec<String>>),
+    Try {
+        body: Vec<Linked>,
+        handlers: Vec<Catch>,
+        orelse: Vec<Linked>,
+        finally: Vec<Linked>,
+    },
+    Suppress {
+        classes: Option<Vec<String>>,
+        body: Vec<Linked>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Catch {
+    /// None catches everything
+    pub classes: Option<Vec<String>>,
+    pub body: Vec<Linked>,
+}
+
+/// method names the builtin types have, so too common to guess a class from
+const COMMON: &[&str] = &[
+    "add",
+    "append",
+    "capitalize",
+    "casefold",
+    "center",
+    "clear",
+    "close",
+    "copy",
+    "count",
+    "decode",
+    "difference",
+    "discard",
+    "encode",
+    "endswith",
+    "expandtabs",
+    "extend",
+    "find",
+    "flush",
+    "format",
+    "fromkeys",
+    "get",
+    "index",
+    "insert",
+    "intersection",
+    "isalnum",
+    "isalpha",
+    "isdigit",
+    "isspace",
+    "items",
+    "join",
+    "keys",
+    "ljust",
+    "lower",
+    "lstrip",
+    "open",
+    "partition",
+    "pop",
+    "popitem",
+    "read",
+    "readline",
+    "readlines",
+    "remove",
+    "removeprefix",
+    "removesuffix",
+    "replace",
+    "reverse",
+    "rfind",
+    "rindex",
+    "rjust",
+    "rpartition",
+    "rsplit",
+    "rstrip",
+    "seek",
+    "setdefault",
+    "sort",
+    "split",
+    "splitlines",
+    "startswith",
+    "strip",
+    "swapcase",
+    "tell",
+    "title",
+    "translate",
+    "union",
+    "update",
+    "upper",
+    "values",
+    "write",
+    "writelines",
+    "zfill",
+];
+
+/// base classes that say nothing about what a method raises
+const PLAIN: &[&str] = &[
+    "object",
+    "ABC",
+    "Protocol",
+    "Generic",
+    "NamedTuple",
+    "TypedDict",
+    "Enum",
+    "IntEnum",
+    "StrEnum",
+];
+
+/// buffers in memory, which don't fail the way a file does
+const MEMORY: &[&str] = &["io.BytesIO", "io.StringIO", "_io.BytesIO", "_io.StringIO"];
+
+/// the most first-party methods a bare method name may stand for
+const MAX_DUCKS: usize = 8;
+
+pub struct Linker<'w> {
+    pub world: &'w mut World,
+    /// names being looked up right now, so `x = x.strip()` doesn't go round for ever
+    busy: HashSet<(FnRef, String)>,
+    names: HashMap<(FnRef, String), Val>,
+    depth: u32,
+    /// the project's own methods and properties by name
+    methods: HashMap<String, Vec<FnRef>>,
+    properties: HashMap<String, Vec<FnRef>>,
+    subclasses: HashMap<ClassRef, Vec<ClassRef>>,
+    /// the project's classes that have every method a protocol asks for
+    implementers: HashMap<ClassRef, Vec<ClassRef>>,
+    /// whether a function calls one of its own parameters
+    invokes: HashMap<FnRef, bool>,
+    /// the direct bases of every class that's been raised or caught, by name
+    pub bases: HashMap<String, Vec<String>>,
+    pub origins: Vec<Origin>,
+    pub linked: BTreeMap<FnRef, Vec<Linked>>,
+    /// functions something calls
+    pub called: BTreeSet<FnRef>,
+    /// (calls we could place, calls there are) in the project's own code
+    pub resolved: (usize, usize),
+    /// calls in the project's own code we couldn't place: the function, where, how it reads
+    pub unplaced: Vec<(FnRef, TextRange, String)>,
+    /// calls in the project's own code that nothing is known to come out of, placed or not
+    pub silent: Vec<(FnRef, TextRange, TextRange)>,
+    /// origins of the project's calls to a function, not a method of some object, given
+    /// only constants: `randint(1, 10)`
+    pub constants: HashSet<u32>,
+}
+
+impl<'w> Linker<'w> {
+    /// link every function of the project, and every installed function they reach
+    pub fn run(world: &'w mut World) -> Linker<'w> {
+        let mut linker = Linker {
+            world,
+            busy: HashSet::new(),
+            names: HashMap::new(),
+            depth: 0,
+            methods: HashMap::new(),
+            properties: HashMap::new(),
+            subclasses: HashMap::new(),
+            implementers: HashMap::new(),
+            invokes: HashMap::new(),
+            bases: HashMap::new(),
+            origins: Vec::new(),
+            linked: BTreeMap::new(),
+            called: BTreeSet::new(),
+            resolved: (0, 0),
+            unplaced: Vec::new(),
+            silent: Vec::new(),
+            constants: HashSet::new(),
+        };
+
+        let mut queue = VecDeque::new();
+        for module in 0..linker.world.own as u32 {
+            let own = linker.world.modules[module as usize].clone();
+
+            for (index, function) in own.funcs.iter().enumerate() {
+                let function_ref = FnRef {
+                    module,
+                    index: index as u32,
+                };
+                queue.push_back(function_ref);
+
+                if function.class.is_some() {
+                    let by_name = if function.kind == FnKind::Property {
+                        &mut linker.properties
+                    } else {
+                        &mut linker.methods
+                    };
+                    by_name
+                        .entry(function.name.clone())
+                        .or_default()
+                        .push(function_ref);
+                }
+            }
+        }
+
+        for module in 0..linker.world.own as u32 {
+            let own = linker.world.modules[module as usize].clone();
+
+            for (index, class) in own.classes.iter().enumerate() {
+                for base in &class.bases {
+                    if let Val::Class(base) = linker.eval(
+                        FnRef {
+                            module,
+                            index: class.scope,
+                        },
+                        base,
+                    ) {
+                        linker.subclasses.entry(base).or_default().push(ClassRef {
+                            module,
+                            index: index as u32,
+                        });
+                    }
+                }
+            }
+
+            // what a framework was told to handle may escape anything
+            for class in &own.handled {
+                if let Some(class) = linker.class_name(FnRef { module, index: 0 }, class) {
+                    linker.world.know.allow.insert(class);
+                }
+            }
+        }
+
+        // linking a function finds the functions it calls, which then need linking themselves
+        while let Some(function) = queue.pop_front() {
+            if linker.linked.contains_key(&function) {
+                continue;
+            }
+
+            let module = linker.module(function.module);
+            let definition = &module.funcs[function.index as usize];
+            let mut body = linker.nodes(function, &definition.body);
+
+            // what an installed function's docstring says it raises, it raises
+            if module.external {
+                for declared in &definition.declared {
+                    // a docstring may name a class its module never imports. if it isn't a
+                    // builtin, it's most likely the one the package exports under that name
+                    let root = module.name.split('.').next().unwrap_or(&module.name);
+                    let exported = match linker.lookup(function, declared) {
+                        Val::Ext(ext)
+                            if ext == *declared && linker.world.know.bases(declared).is_none() =>
+                        {
+                            match linker.module_named(root, module.depth) {
+                                Val::Module(package) => match linker.member(package, declared) {
+                                    Val::Class(class) => Some(linker.register(class)),
+                                    _ => None,
+                                },
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    };
+                    let class = exported
+                        .or_else(|| linker.class_name(function, &Expr::Name(declared.clone())));
+
+                    if let Some((class, kind)) = class
+                        .and_then(|class| Some((kind_of(&class)?, class)))
+                        .map(|(kind, class)| (class, kind))
+                    {
+                        body.push(Linked::Raise {
+                            class,
+                            kind,
+                            origin: ELSEWHERE,
+                        });
+                    }
+                }
+            }
+
+            let mut targets = Vec::new();
+            collect_targets(&body, &mut targets);
+            linker.called.extend(&targets);
+            queue.extend(targets);
+
+            linker.linked.insert(function, body);
+        }
+
+        linker
+    }
+
+    pub fn module(&self, module: u32) -> Rc<Module> {
+        self.world.modules[module as usize].clone()
+    }
+
+    fn own(&self, function: FnRef) -> bool {
+        (function.module as usize) < self.world.own
+    }
+
+    // names
+
+    /// what a name means in a function: its own, an enclosing function's, the module's or a builtin
+    fn lookup(&mut self, scope: FnRef, name: &str) -> Val {
+        let module = self.module(scope.module);
+        let mut index = Some(scope.index);
+
+        while let Some(current) = index {
+            let function = &module.funcs[current as usize];
+
+            if let Some(binds) = function.locals.get(name) {
+                let key = (
+                    FnRef {
+                        module: scope.module,
+                        index: current,
+                    },
+                    name.to_string(),
+                );
+
+                if let Some(known) = self.names.get(&key) {
+                    return known.clone();
+                }
+                if !self.busy.insert(key.clone()) {
+                    return Val::Unknown;
+                }
+
+                let found = binds
+                    .iter()
+                    .map(|bind| self.bound(key.0, bind))
+                    .find(|value| *value != Val::Unknown);
+                self.busy.remove(&key);
+
+                if let Some(found) = &found {
+                    self.names.insert(key, found.clone());
+                }
+                return found.unwrap_or(Val::Unknown);
+            }
+
+            index = function.parent;
+        }
+
+        Val::Ext(name.into())
+    }
+
+    fn bound(&mut self, scope: FnRef, bind: &Bind) -> Val {
+        match bind {
+            Bind::Annot(annotation) => instance(self.eval(scope, annotation)),
+            Bind::Value(value) => self.eval(scope, value),
+            // a `@contextmanager` is written as giving a Generator[X], and entering it gives X
+            Bind::Enter(value) => match self.eval(scope, value) {
+                Val::Many(each) => *each,
+                value => value,
+            },
+            Bind::Func(index) => Val::Func(FnRef {
+                module: scope.module,
+                index: *index,
+            }),
+            Bind::Class(index) => Val::Class(ClassRef {
+                module: scope.module,
+                index: *index,
+            }),
+            Bind::Import(import) => self.import(scope.module, import),
+            Bind::SelfOf(index) => Val::Instance(ClassRef {
+                module: scope.module,
+                index: *index,
+            }),
+            Bind::ClsOf(index) => Val::Class(ClassRef {
+                module: scope.module,
+                index: *index,
+            }),
+            Bind::Opaque => Val::Unknown,
+        }
+    }
+
+    fn eval(&mut self, scope: FnRef, expression: &Expr) -> Val {
+        if self.depth > 48 {
+            return Val::Unknown;
+        }
+        self.depth += 1;
+
+        let value = match expression {
+            Expr::Name(name) => self.lookup(scope, name),
+            Expr::Attr(base, name) => {
+                let base = self.eval(scope, base);
+                self.attr(base, name)
+            }
+            Expr::Call(callee) => {
+                let class = self.module(scope.module).funcs[scope.index as usize].class;
+                match (self.eval(scope, callee), class) {
+                    (Val::Ext(name), Some(class)) if name == "super" => Val::Super(ClassRef {
+                        module: scope.module,
+                        index: class,
+                    }),
+                    (callee, _) => self.result(callee),
+                }
+            }
+            Expr::Many(class) => {
+                let each = instance(self.eval(scope, class));
+                Val::Many(Box::new(each))
+            }
+            Expr::Each(values) => match self.eval(scope, values) {
+                Val::Many(each) => *each,
+                _ => Val::Unknown,
+            },
+            Expr::Tuple(_) | Expr::Unknown => Val::Unknown,
+        };
+
+        self.depth -= 1;
+        value
+    }
+
+    /// what calling something gives back
+    fn result(&mut self, callee: Val) -> Val {
+        match callee {
+            Val::Class(class) => Val::Instance(class),
+
+            Val::Func(function) => {
+                let module = self.module(function.module);
+                let callee = &module.funcs[function.index as usize];
+                let outside = FnRef {
+                    module: function.module,
+                    index: callee.parent.unwrap_or(0),
+                };
+
+                match (&callee.returns, callee.class) {
+                    (Some(Expr::Name(name)), Some(class)) if name == "Self" => {
+                        Val::Instance(ClassRef {
+                            module: function.module,
+                            index: class,
+                        })
+                    }
+                    (Some(returns), _) => instance(self.eval(outside, returns)),
+                    (None, _) => Val::Unknown,
+                }
+            }
+
+            Val::Ext(name) => match self.world.know.returns(&name) {
+                Some(class) => Val::ExtInstance(class.into()),
+                None => Val::ExtInstance(name),
+            },
+
+            _ => Val::Unknown,
+        }
+    }
+
+    fn attr(&mut self, base: Val, name: &str) -> Val {
+        match base {
+            Val::Module(module) => self.member(module, name),
+
+            Val::Class(class) | Val::Instance(class) => match self.find(class, name) {
+                Found::Method(method) => {
+                    let module = self.module(method.module);
+                    let property = module.funcs[method.index as usize].kind == FnKind::Property;
+
+                    // reading a property gives what calling it would
+                    if property && matches!(base, Val::Instance(_)) {
+                        self.result(Val::Func(method))
+                    } else {
+                        Val::Func(method)
+                    }
+                }
+                Found::Attr(scope, bind) => self.bound(scope, &bind),
+                Found::Ext(class) => Val::Ext(format!("{class}.{name}")),
+                Found::Nothing => Val::Unknown,
+            },
+
+            Val::Ext(base) | Val::ExtInstance(base) => {
+                let name = format!("{base}.{name}");
+
+                match self.world.know.attribute(&name) {
+                    Some(class) => Val::ExtInstance(class.into()),
+                    None => Val::Ext(name),
+                }
+            }
+
+            // what the classes it inherits from have under the name, not the class itself
+            Val::Super(class) => {
+                let found = &self.module(class.module).classes[class.index as usize];
+                let scope = FnRef {
+                    module: class.module,
+                    index: found.scope,
+                };
+
+                for base in found.bases.clone() {
+                    match self.eval(scope, &base) {
+                        Val::Class(base) => match self.find(base, name) {
+                            Found::Method(method) => return Val::Func(method),
+                            Found::Ext(class) => return Val::Ext(format!("{class}.{name}")),
+                            Found::Attr(..) | Found::Nothing => {}
+                        },
+                        Val::Ext(base) => return Val::Ext(format!("{base}.{name}")),
+                        _ => {}
+                    }
+                }
+                Val::Unknown
+            }
+
+            Val::Func(_) | Val::Many(_) | Val::Unknown => Val::Unknown,
+        }
+    }
+
+    /// a module's attribute: one of its names, or a submodule
+    fn member(&mut self, module: u32, name: &str) -> Val {
+        let found = self.module(module);
+        let dotted = format!("{}.{name}", found.name);
+
+        let here = found.funcs[0].locals.contains_key(name);
+        let know = &self.world.know;
+
+        // what we know of installed code beats what its source seems to say. knowing of
+        // something inside a name speaks for the name too, unless it's a module of its own
+        if found.external && (know.speaks_for(&dotted) || (here && know.speaks_of(&dotted))) {
+            self.ext(dotted)
+        } else if here {
+            self.lookup(FnRef { module, index: 0 }, name)
+        } else {
+            self.module_named(&dotted, found.depth)
+        }
+    }
+
+    fn module_named(&mut self, name: &str, from_depth: u8) -> Val {
+        match self.world.module(name, from_depth) {
+            Some(module) => Val::Module(module),
+            None => Val::Ext(name.into()),
+        }
+    }
+
+    fn import(&mut self, from: u32, import: &Import) -> Val {
+        let depth = self.module(from).depth;
+        let module = self.module_named(&import.module, depth);
+
+        match (&import.name, module) {
+            (None, module) => module,
+            (Some(name), Val::Module(module)) => self.member(module, name),
+            (Some(name), Val::Ext(module)) if module.is_empty() => Val::Ext(name.clone()),
+            (Some(name), Val::Ext(module)) => self.ext(format!("{module}.{name}")),
+            _ => Val::Unknown,
+        }
+    }
+
+    /// something installed by name, or what the knowledge says it is: `from sys import stdin`
+    fn ext(&self, name: String) -> Val {
+        match self.world.know.attribute(&name) {
+            Some(class) => Val::ExtInstance(class.into()),
+            None => Val::Ext(name),
+        }
+    }
+
+    /// find an attribute on a class or the classes it inherits from
+    fn find(&mut self, class: ClassRef, name: &str) -> Found {
+        let mut queue = VecDeque::from([class]);
+        let mut seen = HashSet::new();
+        let mut outside = None;
+
+        while let Some(class) = queue.pop_front() {
+            if !seen.insert(class) {
+                continue;
+            }
+
+            let module = self.module(class.module);
+            let found = &module.classes[class.index as usize];
+
+            if let Some(method) = found.methods.get(name) {
+                return Found::Method(FnRef {
+                    module: class.module,
+                    index: *method,
+                });
+            }
+            if let Some(binds) = found.attrs.get(name) {
+                let (scope, bind) = binds
+                    .iter()
+                    .find(|(_, bind)| *bind != Bind::Opaque)
+                    .unwrap_or(&binds[0]);
+                return Found::Attr(
+                    FnRef {
+                        module: class.module,
+                        index: *scope,
+                    },
+                    bind.clone(),
+                );
+            }
+
+            for base in &found.bases {
+                match self.eval(
+                    FnRef {
+                        module: class.module,
+                        index: found.scope,
+                    },
+                    base,
+                ) {
+                    Val::Class(base) => queue.push_back(base),
+                    Val::Ext(base) if !PLAIN.contains(&base.rsplit('.').next().unwrap_or("")) => {
+                        outside.get_or_insert(base);
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        outside.map_or(Found::Nothing, Found::Ext)
+    }
+
+    /// a method and every override of it in the project's subclasses
+    fn overrides(&self, class: ClassRef, method: FnRef, name: &str) -> Vec<FnRef> {
+        let mut targets = vec![method];
+        let mut queue: VecDeque<ClassRef> = self
+            .subclasses
+            .get(&class)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        let mut seen = HashSet::new();
+
+        while let Some(class) = queue.pop_front() {
+            if !seen.insert(class) {
+                continue;
+            }
+
+            if let Some(index) = self.world.modules[class.module as usize].classes
+                [class.index as usize]
+                .methods
+                .get(name)
+            {
+                targets.push(FnRef {
+                    module: class.module,
+                    index: *index,
+                });
+            }
+            queue.extend(self.subclasses.get(&class).into_iter().flatten());
+        }
+
+        targets
+    }
+
+    /// the project's classes that fit a protocol: they have all of its methods
+    fn implementers(&mut self, protocol: ClassRef) -> Vec<ClassRef> {
+        if let Some(known) = self.implementers.get(&protocol) {
+            return known.clone();
+        }
+
+        let module = self.module(protocol.module);
+        let class = &module.classes[protocol.index as usize];
+        let methods: Vec<&String> = class
+            .methods
+            .keys()
+            .filter(|name| !name.starts_with("__"))
+            .collect();
+
+        let mut implementers = Vec::new();
+        if class
+            .bases
+            .iter()
+            .any(|base| base.last() == Some("Protocol"))
+            && !methods.is_empty()
+        {
+            for module in 0..self.world.own as u32 {
+                for index in 0..self.module(module).classes.len() as u32 {
+                    let candidate = ClassRef { module, index };
+                    let fits = |linker: &mut Linker, name: &&String| {
+                        matches!(linker.find(candidate, name), Found::Method(_))
+                    };
+
+                    if candidate != protocol && methods.iter().all(|name| fits(self, name)) {
+                        implementers.push(candidate);
+                    }
+                }
+            }
+        }
+
+        self.implementers.insert(protocol, implementers.clone());
+        implementers
+    }
+
+    /// whether a function calls one of its own parameters, so runs the functions it's handed
+    fn invokes(&mut self, function: FnRef) -> bool {
+        fn calls(nodes: &[Node], parameters: &dyn Fn(&str) -> bool) -> bool {
+            nodes.iter().any(|node| match node {
+                Node::Call {
+                    callee: Expr::Name(name),
+                    ..
+                } => parameters(name),
+                Node::Try {
+                    body,
+                    handlers,
+                    orelse,
+                    finally,
+                } => {
+                    let handled = handlers
+                        .iter()
+                        .any(|handler| calls(&handler.body, parameters));
+                    handled
+                        || calls(body, parameters)
+                        || calls(orelse, parameters)
+                        || calls(finally, parameters)
+                }
+                Node::Suppress { body, .. } => calls(body, parameters),
+                _ => false,
+            })
+        }
+
+        if let Some(known) = self.invokes.get(&function) {
+            return *known;
+        }
+
+        let module = self.module(function.module);
+        let definition = &module.funcs[function.index as usize];
+
+        // a parameter is a local that's only ever opaque or annotated
+        let parameter = |name: &str| {
+            let binds = definition.locals.get(name);
+            binds.is_some_and(|binds| {
+                binds
+                    .iter()
+                    .all(|bind| matches!(bind, Bind::Opaque | Bind::Annot(_)))
+            })
+        };
+
+        let invokes = calls(&definition.body, &parameter);
+        self.invokes.insert(function, invokes);
+        invokes
+    }
+
+    // exception classes
+
+    /// the name of the exception class an expression is, noting what it inherits from
+    fn class_name(&mut self, scope: FnRef, expression: &Expr) -> Option<String> {
+        match self.eval(scope, expression) {
+            Val::Class(class) | Val::Instance(class) => Some(self.register(class)),
+            Val::Ext(name) | Val::ExtInstance(name) => Some(self.world.know.class(&name)),
+
+            // unplaceable, but a capitalised name in a raise or an except is a class all the same
+            _ => {
+                let name = expression
+                    .last()
+                    .filter(|name| name.starts_with(char::is_uppercase))?;
+                let module = self.module(scope.module);
+
+                // in installed code it's most likely the package's own
+                let root = module.name.split('.').next().unwrap_or("");
+                Some(if module.external {
+                    format!("{root}.{name}")
+                } else {
+                    name.into()
+                })
+            }
+        }
+    }
+
+    fn register(&mut self, class: ClassRef) -> String {
+        let module = self.module(class.module);
+        let found = &module.classes[class.index as usize];
+        let name = self
+            .world
+            .know
+            .class(&format!("{}.{}", module.name, found.name));
+
+        if !self.bases.contains_key(&name) {
+            self.bases.insert(name.clone(), Vec::new());
+
+            let scope = FnRef {
+                module: class.module,
+                index: found.scope,
+            };
+            let bases = found
+                .bases
+                .iter()
+                .filter_map(|base| self.class_name(scope, base))
+                .collect();
+            self.bases.insert(name.clone(), bases);
+        }
+
+        name
+    }
+
+    /// whether a class is, or inherits from, another
+    ///
+    /// an ancestor written without its package, as docstrings and comments do, matches any package's
+    pub fn is_a(&self, class: &str, ancestor: &str) -> bool {
+        let mut queue = VecDeque::from([class]);
+        let mut seen = HashSet::new();
+
+        while let Some(class) = queue.pop_front() {
+            if class == ancestor
+                || (!ancestor.contains('.') && class.rsplit('.').next() == Some(ancestor))
+            {
+                return true;
+            }
+            if !seen.insert(class) {
+                continue;
+            }
+
+            let bases = self
+                .bases
+                .get(class)
+                .map(Vec::as_slice)
+                .or_else(|| self.world.know.bases(class));
+            queue.extend(bases.into_iter().flatten().map(String::as_str));
+        }
+
+        // everything we report inherits from these two, whatever else we know of it
+        matches!(ancestor, "Exception" | "BaseException")
+    }
+
+    /// the classes an except clause or a suppress() names, or None if it could be anything
+    fn catches(&mut self, scope: FnRef, classes: &[Expr]) -> Option<Vec<String>> {
+        let mut names = Vec::new();
+
+        for class in classes {
+            match self.tuple(scope, class) {
+                Some(members) => names.extend(self.catches(scope, &members)?),
+                None => names.push(self.class_name(scope, class)?),
+            }
+        }
+
+        Some(names)
+    }
+
+    /// the members of a tuple of classes, written out or kept in a variable: `ERRORS = (A, B)`
+    fn tuple(&self, scope: FnRef, expression: &Expr) -> Option<Vec<Expr>> {
+        match expression {
+            Expr::Tuple(members) => Some(members.clone()),
+
+            Expr::Name(name) => {
+                let module = self.module(scope.module);
+                let mut index = Some(scope.index);
+
+                while let Some(current) = index {
+                    let function = &module.funcs[current as usize];
+
+                    if let Some(binds) = function.locals.get(name) {
+                        return binds.iter().find_map(|bind| match bind {
+                            Bind::Value(Expr::Tuple(members)) => Some(members.clone()),
+                            _ => None,
+                        });
+                    }
+                    index = function.parent;
+                }
+
+                None
+            }
+
+            _ => None,
+        }
+    }
+
+    // nodes
+
+    fn origin(
+        &mut self,
+        function: FnRef,
+        at: TextRange,
+        statement: TextRange,
+        what: String,
+    ) -> u32 {
+        if !self.own(function) {
+            return ELSEWHERE;
+        }
+
+        self.origins.push(Origin {
+            function,
+            at,
+            statement,
+            what,
+        });
+        self.origins.len() as u32 - 1
+    }
+
+    fn nodes(&mut self, scope: FnRef, nodes: &[Node]) -> Vec<Linked> {
+        let mut linked = Vec::new();
+
+        for node in nodes {
+            match node {
+                Node::Call {
+                    callee,
+                    args,
+                    at,
+                    statement,
+                    implicit,
+                    callbacks,
+                } => {
+                    let (mut targets, raises) = self.call(scope, callee, args, *implicit);
+
+                    if self.own(scope) && !implicit {
+                        let placed = !matches!(self.eval(scope, callee), Val::Unknown)
+                            || !targets.is_empty();
+                        self.resolved.1 += 1;
+                        self.resolved.0 += usize::from(placed);
+                        if !placed {
+                            self.unplaced
+                                .push((scope, *at, format!("{}()", callee.render())));
+                        }
+                    }
+
+                    // a function handed to a call runs inside it only if the callee calls what it's
+                    // handed. one that keeps it for later, like a route table, makes it a root instead
+                    let calls = match self.eval(scope, callee) {
+                        Val::Func(function) => self.invokes(function),
+                        Val::Ext(name) => self.world.know.calls(&name),
+                        _ => false,
+                    };
+                    if calls {
+                        for callback in callbacks {
+                            if let Val::Func(function) = self.eval(scope, callback)
+                                && self.own(function)
+                            {
+                                targets.push(function);
+                            }
+                        }
+                    }
+
+                    if self.own(scope) && targets.is_empty() && raises.is_empty() {
+                        self.silent.push((scope, *at, *statement));
+                    }
+
+                    if !targets.is_empty() || !raises.is_empty() {
+                        let what = match (implicit, callee) {
+                            (true, Expr::Attr(base, method)) if method == "__getitem__" => {
+                                format!("{}[…]", base.render())
+                            }
+                            (true, Expr::Attr(base, _)) => format!("with {}", base.render()),
+                            _ => format!("{}()", callee.render()),
+                        };
+
+                        let origin = self.origin(scope, *at, *statement, what);
+
+                        let function = match callee {
+                            Expr::Name(_) => true,
+                            Expr::Attr(base, _) => !matches!(
+                                self.eval(scope, base),
+                                Val::Instance(_) | Val::ExtInstance(_) | Val::Unknown
+                            ),
+                            _ => false,
+                        };
+                        if self.own(scope) && args.constants && function {
+                            self.constants.insert(origin);
+                        }
+
+                        linked.push(Linked::Call {
+                            targets,
+                            raises,
+                            origin,
+                        });
+                    }
+                }
+
+                Node::Access {
+                    expr,
+                    at,
+                    statement,
+                } => {
+                    let targets = self.access(scope, expr);
+
+                    if !targets.is_empty() {
+                        let origin = self.origin(scope, *at, *statement, expr.render());
+                        linked.push(Linked::Call {
+                            targets,
+                            raises: Vec::new(),
+                            origin,
+                        });
+                    }
+                }
+
+                Node::Raise {
+                    what: Raised::Again,
+                    ..
+                } => linked.push(Linked::Again(None)),
+
+                Node::Raise {
+                    what: Raised::Only(classes),
+                    ..
+                } => {
+                    let only = self.catches(scope, classes);
+                    linked.push(Linked::Again(only));
+                }
+
+                Node::Raise {
+                    what: Raised::Class(class),
+                    at,
+                    statement,
+                } => {
+                    let Some(class) = self.class_name(scope, class) else {
+                        continue;
+                    };
+
+                    // `raise core.ex` of something installed we can't see into raises whatever
+                    // `ex` holds, not a class called `ex`. lowercase classes we know of, like
+                    // struct.error, are classes all the same
+                    let last = class.rsplit('.').next().unwrap_or(&class);
+                    if !last.starts_with(char::is_uppercase)
+                        && !self.bases.contains_key(&class)
+                        && self.world.know.bases(&class).is_none()
+                    {
+                        continue;
+                    }
+
+                    let kind = if self.own(scope) {
+                        kind_of_own(&class)
+                    } else {
+                        kind_of_read(&class)
+                    };
+
+                    if let Some(kind) = kind {
+                        let origin = self.origin(scope, *at, *statement, "raise".into());
+                        linked.push(Linked::Raise {
+                            class,
+                            kind,
+                            origin,
+                        });
+                    }
+                }
+
+                Node::Try {
+                    body,
+                    handlers,
+                    orelse,
+                    finally,
+                } => {
+                    let handlers = handlers.iter().map(|Handler { classes, body }| Catch {
+                        classes: classes
+                            .as_ref()
+                            .and_then(|classes| self.catches(scope, classes)),
+                        body: self.nodes(scope, body),
+                    });
+                    let handlers = handlers.collect();
+
+                    linked.push(Linked::Try {
+                        body: self.nodes(scope, body),
+                        handlers,
+                        orelse: self.nodes(scope, orelse),
+                        finally: self.nodes(scope, finally),
+                    });
+                }
+
+                Node::Suppress { classes, body } => linked.push(Linked::Suppress {
+                    classes: self.catches(scope, classes),
+                    body: self.nodes(scope, body),
+                }),
+            }
+        }
+
+        linked
+    }
+
+    /// the functions a call runs, and what it raises if it leaves the code we can read
+    fn call(
+        &mut self,
+        scope: FnRef,
+        callee: &Expr,
+        args: &crate::ir::Args,
+        implicit: bool,
+    ) -> (Vec<FnRef>, Vec<(String, Kind)>) {
+        let mut targets = Vec::new();
+        let mut raises = Vec::new();
+
+        let mut args = args.clone();
+        args.memory = args.first.as_ref().is_some_and(|first| {
+            matches!(self.eval(scope, first), Val::ExtInstance(class) if MEMORY.contains(&class.as_str()))
+        });
+        args.python = self.world.config.python;
+        let args = &args;
+
+        let own = self.own(scope);
+        let known = |linker: &Linker, name: &str| -> Option<Vec<(String, Kind)>> {
+            let mut raises: Vec<(String, Kind)> = Vec::new();
+
+            for raise in linker
+                .world
+                .know
+                .raises(name)?
+                .iter()
+                .filter(|raise| raise.applies(args) && !args.checked.contains(&raise.class))
+            {
+                // an entry may say a generic class is the world's fault, as int()'s ValueError is
+                // when the project parses its input. inside installed code that's not ours to say
+                let kind = match kind_of(&raise.class) {
+                    Some(Kind::Condition) | None => raise.kind(),
+                    usual if !own => usual,
+                    _ => raise.kind(),
+                };
+
+                // a class may be listed twice with different guards, and the first that applies wins
+                if let Some(kind) = kind
+                    && !raises.iter().any(|(class, _)| *class == raise.class)
+                {
+                    raises.push((raise.class.clone(), kind));
+                }
+            }
+
+            Some(raises)
+        };
+
+        match self.eval(scope, callee) {
+            // installed code we know better than its source
+            Val::Func(function)
+                if self
+                    .known_as(function)
+                    .is_some_and(|name| known(self, &name).is_some()) =>
+            {
+                raises = self
+                    .known_as(function)
+                    .and_then(|name| known(self, &name))
+                    .unwrap_or_default();
+            }
+
+            Val::Func(function) => match callee {
+                // a method called on an instance may be any subclass's override of it, and
+                // one called on a protocol is whichever class happens to fit
+                Expr::Attr(base, name) => match self.eval(scope, base) {
+                    Val::Instance(class) => {
+                        targets = self.overrides(class, function, name);
+
+                        for implementer in self.implementers(class) {
+                            if let Found::Method(method) = self.find(implementer, name) {
+                                targets.extend(self.overrides(implementer, method, name));
+                            }
+                        }
+                    }
+                    _ => targets.push(function),
+                },
+                _ => targets.push(function),
+            },
+
+            Val::Class(class) => {
+                for method in ["__new__", "__init__", "__post_init__"] {
+                    match self.find(class, method) {
+                        Found::Method(function) => targets.push(function),
+                        Found::Ext(base) if method == "__init__" => {
+                            raises = known(self, &base).unwrap_or_default()
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            Val::Instance(class) => {
+                if let Found::Method(function) = self.find(class, "__call__") {
+                    targets.push(function);
+                }
+            }
+
+            Val::Ext(name) | Val::ExtInstance(name) => match known(self, &name) {
+                Some(known) => raises = known,
+                None if !implicit => {
+                    // nothing known of the full name, but the method's name may be telling
+                    if let Some(method) = callee
+                        .last()
+                        .and_then(|method| self.world.know.duck(method))
+                        && name.contains('.')
+                    {
+                        raises = known(self, method).unwrap_or_default();
+                    }
+                }
+                None => {}
+            },
+
+            Val::Unknown if !implicit => {
+                if let Expr::Attr(_, method) = callee {
+                    (targets, raises) = self.duck(scope, method, &known);
+                }
+            }
+
+            _ => {}
+        }
+
+        (targets, raises)
+    }
+
+    /// the name the knowledge has an installed function under, if it has it at all
+    ///
+    /// that's its module and qualified name, or its top-level package and qualified name,
+    /// since `pathlib.Path` lives in `pathlib._local` and nobody calls it that
+    fn known_as(&self, function: FnRef) -> Option<String> {
+        let module = self.module(function.module);
+        if !module.external {
+            return None;
+        }
+
+        let qualname = &module.funcs[function.index as usize].qualname;
+        let root = module.name.split('.').next().unwrap_or(&module.name);
+        let names = [
+            format!("{}.{qualname}", module.name),
+            format!("{root}.{qualname}"),
+        ];
+
+        names
+            .into_iter()
+            .find(|name| self.world.know.raises(name).is_some())
+    }
+
+    /// guess a method from its name alone, when the object it's called on is anyone's guess
+    ///
+    /// a name the knowledge marks as telling, like `read_text`, is that method.
+    /// otherwise it's every method of that name in the project, unless the name
+    /// is one the builtin types have too, or too many classes share it
+    fn duck(
+        &mut self,
+        scope: FnRef,
+        method: &str,
+        known: &dyn Fn(&Linker, &str) -> Option<Raises>,
+    ) -> (Vec<FnRef>, Raises) {
+        if let Some(name) = self.world.know.duck(method).map(String::from) {
+            return (Vec::new(), known(self, &name).unwrap_or_default());
+        }
+
+        let candidates = self
+            .methods
+            .get(method)
+            .filter(|_| self.own(scope) && !COMMON.contains(&method));
+        match candidates {
+            Some(candidates) if candidates.len() <= MAX_DUCKS => (candidates.clone(), Vec::new()),
+            _ => (Vec::new(), Vec::new()),
+        }
+    }
+
+    /// the property getters an attribute read runs
+    fn access(&mut self, scope: FnRef, expression: &Expr) -> Vec<FnRef> {
+        let Expr::Attr(base, name) = expression else {
+            return Vec::new();
+        };
+        match self.eval(scope, base) {
+            Val::Instance(class) => match self.find(class, name) {
+                Found::Method(method)
+                    if self.module(method.module).funcs[method.index as usize].kind
+                        == FnKind::Property =>
+                {
+                    self.overrides(class, method, name)
+                }
+                _ => Vec::new(),
+            },
+
+            Val::Unknown if self.own(scope) => match self.properties.get(name) {
+                Some(candidates)
+                    if candidates.len() <= MAX_DUCKS && !COMMON.contains(&name.as_str()) =>
+                {
+                    candidates.clone()
+                }
+                _ => Vec::new(),
+            },
+
+            _ => Vec::new(),
+        }
+    }
+}
+
+fn instance(class: Val) -> Val {
+    match class {
+        Val::Class(class) => Val::Instance(class),
+        Val::Ext(name) => Val::ExtInstance(name),
+        Val::Many(each) => Val::Many(each),
+        _ => Val::Unknown,
+    }
+}
+
+pub(crate) fn collect_targets(nodes: &[Linked], targets: &mut Vec<FnRef>) {
+    for node in nodes {
+        match node {
+            Linked::Call {
+                targets: called, ..
+            } => targets.extend(called),
+            Linked::Try {
+                body,
+                handlers,
+                orelse,
+                finally,
+            } => {
+                collect_targets(body, targets);
+                handlers
+                    .iter()
+                    .for_each(|handler| collect_targets(&handler.body, targets));
+                collect_targets(orelse, targets);
+                collect_targets(finally, targets);
+            }
+            Linked::Suppress { body, .. } => collect_targets(body, targets),
+            Linked::Raise { .. } | Linked::Again(_) => {}
+        }
+    }
+}

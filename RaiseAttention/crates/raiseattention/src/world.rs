@@ -1,0 +1,496 @@
+//! a project on disk: its configuration, its files and the packages installed beside it
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use globset::{Glob, GlobSet, GlobSetBuilder};
+use serde::Deserialize;
+
+use crate::extract::extract;
+use crate::ir::Module;
+use crate::know::{Knowledge, Level, parse_raises};
+
+/// which functions an exception may not leave uncaught
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Roots {
+    /// the ones nothing in the project calls: mains, handlers, the public api nobody uses inside
+    #[default]
+    Uncalled,
+    /// and every public function, since anyone may call those
+    Public,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Override {
+    pub paths: Vec<String>,
+    pub level: Level,
+}
+
+/// `[tool.raiseattention]` in pyproject.toml, or all of raiseattention.toml
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Config {
+    pub level: Level,
+    pub roots: Roots,
+    /// globs of files to leave out, from the project root
+    pub exclude: Vec<String>,
+    /// read test files too. a test that lets an exception out is a test failing, so they're left out
+    pub tests: bool,
+    /// exception classes that may escape
+    pub allow: Vec<String>,
+    /// read the source of installed packages and the standard library to see what they raise
+    pub external: bool,
+    pub venv: Option<PathBuf>,
+    pub overrides: Vec<Override>,
+    /// what callables raise, written as in a .pyras file: `"pkg.fetch" = "FetchError"`
+    pub raises: BTreeMap<String, String>,
+    /// the oldest python the project supports, from `requires-python` in pyproject.toml's
+    /// `[project]`. without one, facts about older pythons are left out
+    #[serde(skip)]
+    pub python: Option<(u8, u8)>,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config {
+            level: Level::Normal,
+            roots: Roots::Uncalled,
+            exclude: Vec::new(),
+            tests: false,
+            allow: Vec::new(),
+            external: true,
+            venv: None,
+            overrides: Vec::new(),
+            raises: BTreeMap::new(),
+            python: None,
+        }
+    }
+}
+
+impl Config {
+    /// the configuration of the project at `root`, or the defaults if it has none
+    pub fn load(root: &Path) -> Result<Config, String> {
+        let own = root.join("raiseattention.toml");
+        let shared = root.join("pyproject.toml");
+
+        // a pyproject.toml that's broken elsewhere is someone else's to report
+        let project = std::fs::read_to_string(&shared)
+            .ok()
+            .and_then(|text| toml::from_str::<toml::Table>(&text).ok());
+        let python = project
+            .as_ref()
+            .and_then(|table| table.get("project")?.get("requires-python")?.as_str())
+            .and_then(oldest_python);
+
+        if let Ok(text) = std::fs::read_to_string(&own) {
+            let config: Config =
+                toml::from_str(&text).map_err(|error| format!("{}: {error}", own.display()))?;
+            return Ok(Config { python, ..config });
+        }
+
+        let config = project
+            .as_ref()
+            .and_then(|table| table.get("tool")?.get("raiseattention"))
+            .cloned();
+
+        if let Some(config) = config {
+            let config: Config = config
+                .try_into()
+                .map_err(|error| format!("{}: [tool.raiseattention]: {error}", shared.display()))?;
+            return Ok(Config { python, ..config });
+        }
+
+        Ok(Config {
+            python,
+            ..Config::default()
+        })
+    }
+}
+
+/// the oldest python a `requires-python` lets in: `>=3.10`, `~=3.11`, `>=3.9,<4`, `==3.12.*`
+fn oldest_python(specifier: &str) -> Option<(u8, u8)> {
+    specifier
+        .split(',')
+        .filter_map(|clause| {
+            let version = clause
+                .trim()
+                .strip_prefix(">=")
+                .or_else(|| clause.trim().strip_prefix("~="))
+                .or_else(|| clause.trim().strip_prefix("=="))
+                .or_else(|| clause.trim().strip_prefix('>'))?;
+            let mut parts = version.trim().split('.');
+            Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+        })
+        .max()
+}
+
+/// the nearest directory at or above `start` that looks like a project's root
+pub fn find_root(start: &Path) -> PathBuf {
+    let start = start.canonicalize().unwrap_or_else(|_| start.into());
+    let start = if start.is_file() {
+        start.parent().unwrap_or(&start).to_path_buf()
+    } else {
+        start
+    };
+
+    let markers = ["raiseattention.toml", "pyproject.toml", ".git"];
+    let root = start
+        .ancestors()
+        .find(|directory| markers.iter().any(|marker| directory.join(marker).exists()));
+
+    root.unwrap_or(&start).into()
+}
+
+/// where tests live
+const TESTS: &[&str] = &[
+    "tests/**",
+    "test/**",
+    "**/tests/**",
+    "**/test/**",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/conftest.py",
+];
+
+/// how far from the project's own code we'll read installed source
+const MAX_DEPTH: u8 = 6;
+
+pub struct World {
+    pub root: PathBuf,
+    pub config: Config,
+    pub know: Knowledge,
+    pub modules: Vec<Rc<Module>>,
+    /// how many of the modules are the project's own. they come first
+    pub own: usize,
+    /// dotted name to module, with None for a name that was looked for and not found
+    names: HashMap<String, Option<u32>>,
+    site: Vec<PathBuf>,
+    overrides: Vec<(GlobSet, Level)>,
+    /// handed back to whoever opens the next world
+    pub cache: Cache,
+}
+
+/// skeletons of files already read, by path, so an editor's every keystroke doesn't re-read the world
+pub type Cache = HashMap<PathBuf, (u64, Rc<Module>)>;
+
+impl World {
+    /// read the project at `root`, with `open` standing in for files an editor hasn't saved
+    pub fn open(
+        root: &Path,
+        config: Config,
+        open: &HashMap<PathBuf, String>,
+        cache: Cache,
+    ) -> Result<World, String> {
+        let mut know = Knowledge::bundled();
+        for (name, raises) in &config.raises {
+            know.know(
+                name,
+                parse_raises(raises).map_err(|error| format!("raises: \"{name}\": {error}"))?,
+            );
+        }
+        know.allow.extend(config.allow.iter().cloned());
+
+        let mut overrides = Vec::new();
+        for entry in &config.overrides {
+            overrides.push((globs(&entry.paths)?, entry.level));
+        }
+
+        let mut world = World {
+            root: root.into(),
+            site: site_packages(root, &config),
+            know,
+            modules: Vec::new(),
+            own: 0,
+            names: HashMap::new(),
+            overrides,
+            config,
+            cache,
+        };
+
+        let mut exclude = world.config.exclude.clone();
+        if !world.config.tests {
+            exclude.extend(TESTS.iter().map(|glob| glob.to_string()));
+        }
+        let exclude = globs(&exclude)?;
+        let mut paths = Vec::new();
+
+        for entry in ignore::WalkBuilder::new(root).build().flatten() {
+            let path = entry.path();
+            let relative = path.strip_prefix(root).unwrap_or(path);
+
+            if path.extension().is_some_and(|extension| extension == "py")
+                && !exclude.is_match(relative)
+            {
+                paths.push(path.to_path_buf());
+            }
+        }
+        paths.sort();
+
+        for path in paths {
+            let source = match open.get(&path) {
+                Some(text) => text.clone(),
+                None => match std::fs::read_to_string(&path) {
+                    Ok(text) => text,
+                    Err(_) => continue,
+                },
+            };
+
+            let (name, alias) = module_names(root, &path);
+            let module = cached(&mut world.cache, &path, source, |source| {
+                extract(&name, &path, source, false, 0)
+            });
+            let index = world.modules.len() as u32;
+
+            world.modules.push(module);
+            world.names.entry(name).or_insert(Some(index));
+            if let Some(alias) = alias {
+                world.names.entry(alias).or_insert(Some(index));
+            }
+        }
+        world.own = world.modules.len();
+
+        Ok(world)
+    }
+
+    /// the module with this dotted name, read from the installed packages if it has to be
+    pub fn module(&mut self, name: &str, from_depth: u8) -> Option<u32> {
+        if let Some(found) = self.names.get(name) {
+            return *found;
+        }
+
+        let found = if !self.config.external || from_depth >= MAX_DEPTH {
+            None
+        } else {
+            self.installed(name).and_then(|path| {
+                let source = std::fs::read_to_string(&path).ok()?;
+                let module = cached(&mut self.cache, &path, source, |source| {
+                    extract(name, &path, source, true, from_depth + 1)
+                });
+
+                self.modules.push(module);
+                Some(self.modules.len() as u32 - 1)
+            })
+        };
+
+        self.names.insert(name.into(), found);
+        found
+    }
+
+    /// where an installed module's source is, if it has any
+    fn installed(&self, name: &str) -> Option<PathBuf> {
+        let relative = name.replace('.', "/");
+
+        self.site.iter().find_map(|site| {
+            let file = site.join(format!("{relative}.py"));
+            let package = site.join(&relative).join("__init__.py");
+
+            if file.is_file() {
+                Some(file)
+            } else if package.is_file() {
+                Some(package)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// how much the file a module came from wants to hear
+    pub fn level(&self, module: &Module) -> Level {
+        if let Some(level) = module.level {
+            return level;
+        }
+
+        let relative = module.path.strip_prefix(&self.root).unwrap_or(&module.path);
+        let overridden = self
+            .overrides
+            .iter()
+            .rev()
+            .find(|(paths, _)| paths.is_match(relative));
+
+        overridden.map_or(self.config.level, |(_, level)| *level)
+    }
+}
+
+fn globs(patterns: &[String]) -> Result<GlobSet, String> {
+    let mut builder = GlobSetBuilder::new();
+    for pattern in patterns {
+        builder.add(Glob::new(pattern).map_err(|error| error.to_string())?);
+    }
+
+    builder.build().map_err(|error| error.to_string())
+}
+
+/// a module's skeleton, from the cache if its source hasn't changed
+fn cached(
+    cache: &mut Cache,
+    path: &Path,
+    source: String,
+    extract: impl FnOnce(String) -> Module,
+) -> Rc<Module> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let mut hasher = DefaultHasher::new();
+    source.hash(&mut hasher);
+    let hash = hasher.finish();
+
+    if let Some((cached, module)) = cache.get(path)
+        && *cached == hash
+    {
+        return module.clone();
+    }
+
+    let module = Rc::new(extract(source));
+    cache.insert(path.into(), (hash, module.clone()));
+    module
+}
+
+/// a file's dotted module name, and a second one if its path from the root reads differently
+///
+/// the name comes from the packages the file sits in: every directory up with an
+/// `__init__.py`. a file in no package is named by its path from the root, less a leading `src`
+fn module_names(root: &Path, path: &Path) -> (String, Option<String>) {
+    let dotted = |base: &Path| {
+        let relative = path.strip_prefix(base).unwrap_or(path).with_extension("");
+        let mut parts: Vec<String> = relative
+            .iter()
+            .map(|part| part.to_string_lossy().into_owned())
+            .collect();
+
+        if parts.last().is_some_and(|last| last == "__init__") {
+            parts.pop();
+        }
+        parts.join(".")
+    };
+
+    let mut top = path.parent().unwrap_or(root);
+    while top.join("__init__.py").is_file() && top != root {
+        top = top.parent().unwrap_or(root);
+    }
+
+    let source = root.join("src");
+    let by_path = dotted(if path.starts_with(&source) {
+        &source
+    } else {
+        root
+    });
+
+    if top == path.parent().unwrap_or(root) {
+        (by_path, None)
+    } else {
+        let by_package = dotted(top);
+        let alias = (by_path != by_package).then_some(by_path);
+
+        (by_package, alias)
+    }
+}
+
+/// where installed source is: the virtual environment's site-packages, then its python's standard library
+fn site_packages(root: &Path, config: &Config) -> Vec<PathBuf> {
+    let configured = config.venv.as_ref().map(|venv| root.join(venv));
+    let active = std::env::var_os("VIRTUAL_ENV").map(PathBuf::from);
+    let candidates = [
+        configured,
+        Some(root.join(".venv")),
+        Some(root.join("venv")),
+        active,
+    ];
+
+    for venv in candidates.into_iter().flatten() {
+        let mut found = vec![venv.join("Lib/site-packages")];
+
+        if let Ok(entries) = std::fs::read_dir(venv.join("lib")) {
+            found.extend(
+                entries
+                    .flatten()
+                    .map(|entry| entry.path().join("site-packages")),
+            );
+        }
+
+        found.retain(|directory| directory.is_dir());
+        if !found.is_empty() {
+            found.sort();
+            found.extend(standard_library(&venv));
+            return found;
+        }
+    }
+
+    Vec::new()
+}
+
+/// the standard library of the python a virtual environment was made from
+///
+/// pyvenv.cfg has `home`, the directory of that python's executable
+fn standard_library(venv: &Path) -> Vec<PathBuf> {
+    let Ok(config) = std::fs::read_to_string(venv.join("pyvenv.cfg")) else {
+        return Vec::new();
+    };
+
+    let setting = |key: &str| {
+        let lines = config.lines().filter_map(|line| line.split_once('='));
+        lines
+            .clone()
+            .find(|(name, _)| name.trim() == key)
+            .map(|(_, value)| value.trim().to_string())
+    };
+    let (Some(home), Some(version)) = (
+        setting("home"),
+        setting("version").or_else(|| setting("version_info")),
+    ) else {
+        return Vec::new();
+    };
+
+    let minor: Vec<&str> = version.split('.').take(2).collect();
+    let home = PathBuf::from(home);
+    let places = [
+        home.join(format!("../lib/python{}", minor.join("."))),
+        home.join("Lib"),
+    ];
+
+    places
+        .into_iter()
+        .filter(|place| place.join("os.py").is_file())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_oldest_python_is_the_lowest_bound() {
+        assert_eq!(oldest_python(">=3.10"), Some((3, 10)));
+        assert_eq!(oldest_python(">=3.9, <4"), Some((3, 9)));
+        assert_eq!(oldest_python("~=3.11.2"), Some((3, 11)));
+        assert_eq!(oldest_python("==3.12.*"), Some((3, 12)));
+        assert_eq!(oldest_python("<3.14"), None);
+        assert_eq!(oldest_python(">=3"), None);
+    }
+
+    #[test]
+    fn names_come_from_packages_or_paths() {
+        let root =
+            std::env::temp_dir().join(format!("raiseattention-names-{}", std::process::id()));
+        let package = root.join("src/package/inner");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(root.join("src/package/__init__.py"), "").unwrap();
+        std::fs::write(package.join("__init__.py"), "").unwrap();
+
+        assert_eq!(
+            module_names(&root, &package.join("module.py")).0,
+            "package.inner.module"
+        );
+        assert_eq!(
+            module_names(&root, &package.join("__init__.py")).0,
+            "package.inner"
+        );
+        assert_eq!(
+            module_names(&root, &root.join("scripts/tool.py")),
+            ("scripts.tool".into(), None)
+        );
+        assert_eq!(module_names(&root, &root.join("src/loose.py")).0, "loose");
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

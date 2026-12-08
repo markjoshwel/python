@@ -1,0 +1,123 @@
+# the model
+
+what RaiseAttention tells you about, what it keeps to itself, and why
+
+## the question
+
+> where have i not caught exceptions?
+
+nearly every line of python can raise. `a + b` can, `x.y` can, and so can any call. a
+checker that says so is right every time and no use at all, which is what the first
+RaiseAttention was: 96 findings on a small project, one of them worth reading
+
+so the work isn't finding what can raise. it's deciding which of it is worth saying.
+three questions do that
+
+## 1. whose fault would it be?
+
+an exception says one of two things: the world didn't cooperate, or the program is wrong
+
+| kind | what it says | what you do about it | told at |
+| --- | --- | --- | --- |
+| condition | the file isn't there, the network is down, the text isn't json | catch it, somewhere | `normal` |
+| maybe `?` | this value is wrong, and whose value it is can't be seen from here | check, if it came from outside | `strict` |
+| bug `~` | the code is wrong: a `TypeError`, an `AttributeError`, a failed assert | fix the code. catching it hides it | `pedantic` |
+| exit | `SystemExit`, `KeyboardInterrupt`, `GeneratorExit` | nothing. they're meant to get out | never |
+
+you can prove a bug absent by reading the code. you can't prove a condition absent,
+because it isn't in the code, and that's why conditions are the ones a handler is for
+
+the kind comes from the class, with what's known about the call laid over it:
+
+- a class's own kind is the starting point: `OSError` is a condition, `KeyError` a maybe,
+  `TypeError` a bug
+- a `raise` in your own code is taken at its word. you wrote `raise ValueError`, so it's
+  something you mean to happen, and it's a condition. a bug class stays a bug, and a bare
+  `Exception` stays a maybe
+- the knowledge files can say otherwise for a call: `json.loads` raising is the world's
+  doing even though `JSONDecodeError` is a `ValueError`
+- what an installed package raises deep inside itself is a maybe at most. it's usually
+  about how the package was used, not about the world
+
+## 2. can it happen here?
+
+what a call is given can rule an exception out, or in
+
+- `next(it, None)` can't raise `StopIteration`, and `subprocess.run(...)` only raises
+  `CalledProcessError` with `check=True`
+- `int("42")` and `re.compile("a+")` are given constants, which are right or they're bugs.
+  so is any function given only constants, not a method of some object, when what it
+  raises is a `ValueError` that could have been anyone's: `randint(1, 10)`
+- `int(sys.argv[1])` is given text from outside, so it's a condition at any level
+
+and so can a check right around it, of the same names
+
+- `a.relative_to(b)` inside `if a.is_relative_to(b):`, or after
+  `if not a.is_relative_to(b): return`, can't raise `ValueError`
+- `os.environ[key]` inside `if key in os.environ:` can't raise `KeyError`
+- `min(xs) if xs else 0` and `len(xs) > 0 and max(xs)` aren't of nothing
+
+a check stops counting where what it was about could have changed: a name bound again,
+something taken out of the container or the container handed to a call, a nested
+function, lambda or generator that may run later. `path.exists()` doesn't rule out
+`read_text()` failing, since the file can go in between
+
+this is as far as it goes. there's no following values around to see if a key is in a
+dict that was filled three functions away: that's a type checker's job, and where one
+can't tell either, it's a maybe
+
+## 3. does it get out?
+
+a raise is a problem only if nothing ever catches it. so an exception is followed from
+where it starts, up through everything that calls that, and it's told only if it reaches
+a **root** with nothing in the way
+
+a root is a place with no caller in the project to pass the problem to:
+
+- a module's own body
+- a function nothing in the project calls: a `main`, a route handler, a callback handed
+  to a framework, a public function nobody uses inside
+
+this is where "strict or not" turns out to be two dials and not one. the level is how
+much to tell. the roots are who's responsible:
+
+- `roots = "uncalled"`, the default, suits a program. an exception may pass through any
+  number of functions, as long as something catches it before it leaves
+- `roots = "public"` suits a library. every public function is somewhere an exception
+  leaves your hands, so each one has to catch or declare what it lets out
+
+on the way up, an exception stops at
+
+- an `except` that names it or a base of it, unless the handler raises it again
+- `with suppress(...)`
+- a `raises` section in the root's docstring, which makes it part of the contract
+- `# ra: ignore[X]` where it starts, or on the root's `def` line
+- the allow list: what frameworks catch for you, and what the configuration adds
+
+## what a finding is
+
+one finding per **origin**: a `raise`, or a call out of your code. it's put where it
+starts, because that's where the decision gets made, and it lists the ways out so you
+can pick where a handler belongs
+
+```text
+store.py:88:9: uncaught OSError from path.write_bytes()
+    gets out through FolderStore.put() ← upload_image() ← put_media()
+```
+
+an exception that gets out through five roots is still one finding. one that's caught on
+four ways out and not the fifth is told, with the fifth
+
+## is there a middle ground?
+
+yes, and it's the default. `normal` tells conditions that really get out of a program,
+which is short enough to read and nearly all worth acting on. the rest is opt-in and
+local: a file that parses outside data can be `# ra: strict`, a library can use
+`roots = "public"`, and `pedantic` is there for the curious
+
+## what it gives up
+
+it's unsound on purpose. where a call can't be placed, nothing is said about it. a
+checker that guesses loudly gets turned off, and one that's turned off catches nothing.
+`raiseattention check --stats` says how many calls were placed, so you know how much
+it's seeing
