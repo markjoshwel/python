@@ -648,7 +648,7 @@ def cmd_about(_args: argparse.Namespace) -> int:
             [
                 "the meadow Docstring Format",
                 "a plaintext-first docstring format for python",
-                "see https://github.com/markjoshwel/meadow for its documentation",
+                "see https://github.com/markjoshwel/python/tree/main/meadow for its documentation",
             ]
         )
     )

@@ -442,7 +442,7 @@ the current one with any of these in it. the first one there is used:
 
 `include` and `exclude` patterns are gitignore-style and relative to the
 project root, and .gitignore files are respected the way git does, through my
-[libsightseeing](https://github.com/markjoshwel/RaiseAttention/tree/main/src/libsightseeing)
+[libsightseeing](https://github.com/markjoshwel/python/tree/main/libsightseeing)
 library
 
 the `[meadoc.format]` keys fall back to ruff's own settings when they aren't

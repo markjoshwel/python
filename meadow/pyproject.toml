@@ -12,6 +12,11 @@ dependencies = [
     "tomlkit>=0.14.0",
 ]
 
+[project.urls]
+Documentation = "https://github.com/markjoshwel/python/tree/main/meadow#readme"
+Repository = "https://github.com/markjoshwel/python/tree/main/meadow"
+Issues = "https://github.com/markjoshwel/python/issues"
+
 [project.scripts]
 meadoc = "meadoc.main:main"
 
