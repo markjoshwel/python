@@ -53,6 +53,10 @@ pub struct Config {
     /// `OLDEST_PYTHON` when none of them say
     #[serde(deserialize_with = "version")]
     pub python: Option<(u8, u8)>,
+    /// the newest python the project runs on, from an upper bound in `requires-python`.
+    /// most projects have none, and then anything newer may happen
+    #[serde(skip)]
+    pub newest: Option<(u8, u8)>,
 }
 
 /// the oldest python still getting security fixes, for a project that doesn't say which
@@ -89,6 +93,7 @@ impl Default for Config {
             knowledge: Vec::new(),
             raises: BTreeMap::new(),
             python: None,
+            newest: None,
         }
     }
 }
@@ -107,6 +112,10 @@ impl Config {
             .as_ref()
             .and_then(|table| table.get("project")?.get("requires-python")?.as_str())
             .and_then(oldest_python);
+        let newest = project
+            .as_ref()
+            .and_then(|table| table.get("project")?.get("requires-python")?.as_str())
+            .and_then(newest_python);
 
         let config = if let Ok(text) = std::fs::read_to_string(&own) {
             toml::from_str(&text).map_err(|error| format!("{}: {error}", own.display()))?
@@ -126,7 +135,11 @@ impl Config {
             .python
             .or(required)
             .or_else(|| venv_python(root, &config));
-        Ok(Config { python, ..config })
+        Ok(Config {
+            python,
+            newest,
+            ..config
+        })
     }
 }
 
@@ -145,6 +158,46 @@ fn oldest_python(specifier: &str) -> Option<(u8, u8)> {
             Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
         })
         .max()
+}
+
+/// the newest python a `requires-python` lets in, if it has an upper bound that names a
+/// minor version: `<3.14`, `<=3.13`, `==3.13.*`, `~=3.13.2`
+fn newest_python(specifier: &str) -> Option<(u8, u8)> {
+    specifier
+        .split(',')
+        .filter_map(|clause| {
+            let clause = clause.trim();
+            let parse = |version: &str| -> Option<(u8, u8, usize)> {
+                let parts: Vec<&str> = version.trim().split('.').collect();
+                Some((
+                    parts.first()?.parse().ok()?,
+                    parts.get(1)?.parse().ok()?,
+                    parts.len(),
+                ))
+            };
+
+            if let Some(version) = clause.strip_prefix("<=") {
+                let (major, minor, _) = parse(version)?;
+                Some((major, minor))
+            } else if let Some(version) = clause.strip_prefix('<') {
+                // `<3.14` stops short of 3.14, `<3.14.2` doesn't
+                let (major, minor, parts) = parse(version)?;
+                match parts {
+                    2 => Some((major, minor.checked_sub(1)?)),
+                    _ => Some((major, minor)),
+                }
+            } else if let Some(version) = clause.strip_prefix("==") {
+                let (major, minor, _) = parse(version)?;
+                Some((major, minor))
+            } else if let Some(version) = clause.strip_prefix("~=") {
+                // `~=3.13.2` stays in 3.13, `~=3.13` goes on to any 3
+                let (major, minor, parts) = parse(version)?;
+                (parts >= 3).then_some((major, minor))
+            } else {
+                None
+            }
+        })
+        .min()
 }
 
 /// the python the project's own virtual environment was made from. one that's merely
@@ -641,6 +694,15 @@ mod tests {
         assert_eq!(oldest_python("==3.12.*"), Some((3, 12)));
         assert_eq!(oldest_python("<3.14"), None);
         assert_eq!(oldest_python(">=3"), None);
+
+        assert_eq!(newest_python(">=3.13"), None);
+        assert_eq!(newest_python(">=3.13,<3.14"), Some((3, 13)));
+        assert_eq!(newest_python(">=3.11, <=3.13"), Some((3, 13)));
+        assert_eq!(newest_python("==3.12.*"), Some((3, 12)));
+        assert_eq!(newest_python("~=3.13.2"), Some((3, 13)));
+        assert_eq!(newest_python("~=3.13"), None);
+        assert_eq!(newest_python(">=3.9, <4"), None);
+        assert_eq!(newest_python("<3.14.2"), Some((3, 14)));
     }
 
     #[test]

@@ -162,6 +162,8 @@ pub enum Guard {
     UnlessMemory,
     /// only on pythons older than this one, which the project still supports
     Before(u8, u8),
+    /// only from this python on, which the project may not run on at all
+    Since(u8, u8),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -193,6 +195,9 @@ impl Raise {
             Guard::Before(major, minor) => {
                 args.python.is_some_and(|floor| floor < (*major, *minor))
             }
+            Guard::Since(major, minor) => args
+                .newest
+                .is_none_or(|ceiling| ceiling >= (*major, *minor)),
         })
     }
 
@@ -602,14 +607,15 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
                 ("unless", "literal") => Guard::UnlessLiteral,
                 ("unless", "numeric") => Guard::UnlessNumeric,
                 ("unless", "memory") => Guard::UnlessMemory,
-                ("before", version) => match version
+                ("before" | "since", version) => match version
                     .split_once('.')
                     .map(|(major, minor)| (major.parse::<u8>(), minor.parse::<u8>()))
                 {
-                    Some((Ok(major), Ok(minor))) => Guard::Before(major, minor),
+                    Some((Ok(major), Ok(minor))) if word == "before" => Guard::Before(major, minor),
+                    Some((Ok(major), Ok(minor))) => Guard::Since(major, minor),
                     _ => {
                         return Err(format!(
-                            "`before` needs a version like 3.13, not `{version}`"
+                            "`{word}` needs a version like 3.13, not `{version}`"
                         ));
                     }
                 },
@@ -617,7 +623,11 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
                     Ok(count) => Guard::UnlessCount(count),
                     Err(_) => Guard::Unless(value.into()),
                 },
-                _ => return Err(format!("expected `if`, `unless` or `before`, not `{word}`")),
+                _ => {
+                    return Err(format!(
+                        "expected `if`, `unless`, `before` or `since`, not `{word}`"
+                    ));
+                }
             });
         }
 
