@@ -17,12 +17,18 @@ const ROUTES: usize = 3;
 /// how many functions a way out may name before its middle is left out
 const LINKS: usize = 5;
 
-/// the path of a module from the project's root, if it's under it
-pub fn relative<'a>(world: &'a World, module: &'a Module) -> &'a Path {
-    module
-        .path
-        .strip_prefix(&world.root)
-        .unwrap_or(&module.path)
+/// the path of a module from the project's root, if it's under it. written with `/` on
+/// every platform, so a report reads the same on windows
+pub fn relative(world: &World, module: &Module) -> String {
+    let Ok(path) = module.path.strip_prefix(&world.root) else {
+        return module.path.to_string_lossy().into_owned();
+    };
+
+    let parts: Vec<_> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect();
+    parts.join("/")
 }
 
 /// a class with its kind's mark, as a .pyras file would write it: `ValueError?`
@@ -41,7 +47,7 @@ pub fn named(world: &World, function: FnRef) -> String {
     let module = &world.modules[function.module as usize];
 
     match function.index {
-        0 => format!("{} itself", relative(world, module).display()),
+        0 => format!("{} itself", relative(world, module)),
         index => format!("{}()", module.funcs[index as usize].qualname),
     }
 }
@@ -91,7 +97,7 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) -> 
         let _ = writeln!(
             out,
             "{}:{line}:{column}: {}",
-            relative(world, module).display(),
+            relative(world, module),
             message(finding)
         );
 
@@ -114,7 +120,7 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) -> 
         let _ = writeln!(
             out,
             "{}:{line}:{column}: {}",
-            relative(world, module).display(),
+            relative(world, module),
             complaint.message
         );
     }
@@ -154,7 +160,7 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) -> 
             let _ = writeln!(
                 out,
                 "    {}:{line}:{column}: {}",
-                relative(world, module).display(),
+                relative(world, module),
                 call.what
             );
         }
@@ -164,15 +170,15 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) -> 
 }
 
 #[derive(Serialize)]
-struct Place<'a> {
+struct Place {
     function: String,
-    path: &'a Path,
+    path: String,
     line: u32,
 }
 
 #[derive(Serialize)]
 struct Found<'a> {
-    path: &'a Path,
+    path: String,
     line: u32,
     column: u32,
     end_line: u32,
@@ -181,12 +187,12 @@ struct Found<'a> {
     function: String,
     message: String,
     classes: &'a [Escaped],
-    routes: Vec<Vec<Place<'a>>>,
+    routes: Vec<Vec<Place>>,
 }
 
 #[derive(Serialize)]
 struct Complained<'a> {
-    path: &'a Path,
+    path: String,
     line: u32,
     column: u32,
     message: &'a str,
@@ -292,7 +298,7 @@ pub fn raises(world: &World, analysis: &Analysis, wanted: &dyn Fn(&Path) -> bool
         let _ = writeln!(
             out,
             "{}:{line}: {}: {}",
-            relative(world, module).display(),
+            relative(world, module),
             named(world, *function),
             classes.join(", ")
         );

@@ -477,7 +477,14 @@ fn path_of(uri: &Uri) -> Option<PathBuf> {
 }
 
 fn uri_of(path: &Path) -> Option<Uri> {
-    let text = path.to_str()?.replace('\\', "/");
+    // windows canonicalises to `\\?\C:\...` and `\\?\UNC\server\...`, which no editor writes
+    let text = path.to_str()?;
+    let text = match text.strip_prefix(r"\\?\") {
+        Some(unc) if unc.starts_with(r"UNC\") => format!(r"\\{}", &unc[4..]),
+        Some(disk) => disk.into(),
+        None => text.into(),
+    };
+    let text = text.replace('\\', "/");
     let mut encoded = String::from("file://");
     if !text.starts_with('/') {
         encoded.push('/');
@@ -501,13 +508,19 @@ mod tests {
 
     #[test]
     fn paths_survive_the_trip_through_a_uri() {
-        let path = std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
-            .join("a project/naïve file.py");
+        // the file is there, as an editor's always is, so it canonicalises as the world's do
+        let directory = std::env::temp_dir().join("raiseattention a project");
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("naïve file.py");
+        std::fs::write(&path, "").unwrap();
+        let path = path.canonicalize().unwrap();
         let uri = uri_of(&path).unwrap();
 
-        assert!(uri.as_str().contains("a%20project/na%C3%AFve%20file.py"));
+        assert!(
+            uri.as_str()
+                .contains("raiseattention%20a%20project/na%C3%AFve%20file.py")
+        );
+        assert!(!uri.as_str().contains("%3F"));
         assert_eq!(path_of(&uri), Some(path));
     }
 

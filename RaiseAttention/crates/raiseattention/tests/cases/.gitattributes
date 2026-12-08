@@ -1,0 +1,3 @@
+# the cases are read byte for byte and compared with their expected.txt, so windows
+# checkouts must not turn their line endings into crlf
+* text eol=lf

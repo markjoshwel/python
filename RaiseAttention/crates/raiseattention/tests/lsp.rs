@@ -87,7 +87,13 @@ fn diagnostics_follow_the_typing_and_hover_tells() {
     let path = project.join("app.py");
     let on_disk = "def main():\n    pass\n";
     std::fs::write(&path, on_disk).unwrap();
-    let uri = format!("file://{}", path.display());
+    // as an editor writes it: `file:///C:/...` on windows, never the `\\?\` form
+    let written = path.display().to_string();
+    let written = written.trim_start_matches(r"\\?\").replace('\\', "/");
+    let uri = match written.starts_with('/') {
+        true => format!("file://{written}"),
+        false => format!("file:///{written}"),
+    };
 
     let mut editor = Editor::start();
     editor.send(
