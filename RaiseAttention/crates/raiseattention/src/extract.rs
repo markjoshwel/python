@@ -688,7 +688,14 @@ impl Walker<'_> {
             Some(ast::Expr::Name(name))
                 if self.caught.iter().any(|caught| caught == name.id.as_str()) =>
             {
-                Raised::Again
+                let only = self.facts.iter().rev().find_map(|fact| match fact {
+                    Fact::Is(value, classes) if value == name.id.as_str() => Some(classes),
+                    _ => None,
+                });
+                match only {
+                    Some(classes) => Raised::Only(classes.clone()),
+                    None => Raised::Again,
+                }
             }
             Some(raised) => {
                 self.expression(raised, out);
@@ -950,6 +957,8 @@ enum Fact {
     Contains(String, String),
     /// `xs` or `len(xs)` was true, so `min(xs)` and `max(xs)` aren't of nothing
     Filled(String),
+    /// `isinstance(e, X)`, so `raise e` raises an X
+    Is(String, Vec<Expr>),
 }
 
 /// what a value is, as text, if it's the same value every time it's written: a name, an
@@ -1008,6 +1017,16 @@ fn facts_of(test: &ast::Expr, truth: bool, facts: &mut Vec<Fact>) {
                 }
                 (ast::Expr::Name(name), [value]) if name.id.as_str() == "len" => {
                     facts.extend(text(value).map(Fact::Filled));
+                }
+                (ast::Expr::Name(name), [value, classes])
+                    if name.id.as_str() == "isinstance"
+                        && let ast::Expr::Name(value) = value =>
+                {
+                    let classes = match classes {
+                        ast::Expr::Tuple(tuple) => tuple.elts.iter().map(lower).collect(),
+                        class => vec![lower(class)],
+                    };
+                    facts.push(Fact::Is(value.id.to_string(), classes));
                 }
                 _ => {}
             }
@@ -1239,6 +1258,7 @@ impl Touches {
 
         match fact {
             Fact::Relative(path, other) => !bound(path) && !bound(other),
+            Fact::Is(value, _) => !bound(value),
             Fact::Contains(_, container) | Fact::Filled(container) => {
                 let key = match fact {
                     Fact::Contains(key, _) => Some(key.as_str()),

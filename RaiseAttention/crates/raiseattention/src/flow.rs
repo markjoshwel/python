@@ -507,9 +507,22 @@ impl<'l, 'w> Flow<'l, 'w> {
                     origin,
                 } => self.call(function, targets, raises, *origin, out),
 
-                Linked::Again => {
-                    for (key, escape) in caught.into_iter().flatten() {
-                        out.entry(key.clone()).or_insert_with(|| escape.clone());
+                Linked::Again(only) => {
+                    for ((class, origin), escape) in caught.into_iter().flatten() {
+                        // `if isinstance(e, X): raise e` lets out what's an X. something caught
+                        // as an X's base may be an X too, and then it's that X that gets out
+                        let class = match only {
+                            None => Some(class),
+                            Some(only) if only.iter().any(|x| self.linker.is_a(class, x)) => {
+                                Some(class)
+                            }
+                            Some(only) => only.iter().find(|x| self.linker.is_a(x, class)),
+                        };
+
+                        if let Some(class) = class {
+                            out.entry((class.clone(), *origin))
+                                .or_insert_with(|| escape.clone());
+                        }
                     }
                 }
 
@@ -640,7 +653,7 @@ impl<'l, 'w> Flow<'l, 'w> {
                     self.sites_in(function, body, sites);
                     continue;
                 }
-                Linked::Again => continue,
+                Linked::Again(_) => continue,
             };
 
             let mut classes: Vec<Escaped> = raised

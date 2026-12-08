@@ -1,0 +1,10 @@
+narrowed.py:18:9: uncaught narrowed.Missing, raised here
+    gets out through load() ← caught_wide()
+    gets out through load() ← only_missing()
+    gets out through load() ← rebound()
+narrowed.py:20:9: uncaught narrowed.Broken, raised here
+    gets out through load() ← all_but_missing()
+    gets out through load() ← rebound()
+2 places let exceptions out uncaught
+calls it couldn't place:
+    narrowed.py:28:13: loaded.append()

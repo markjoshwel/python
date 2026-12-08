@@ -76,7 +76,8 @@ pub enum Linked {
         raises: Vec<(String, Kind)>,
         origin: u32,
     },
-    Again,
+    /// a re-raise of what the handler caught: all of it, or only what's one of these
+    Again(Option<Vec<String>>),
     Try {
         body: Vec<Linked>,
         handlers: Vec<Catch>,
@@ -969,7 +970,15 @@ impl<'w> Linker<'w> {
                 Node::Raise {
                     what: Raised::Again,
                     ..
-                } => linked.push(Linked::Again),
+                } => linked.push(Linked::Again(None)),
+
+                Node::Raise {
+                    what: Raised::Only(classes),
+                    ..
+                } => {
+                    let only = self.catches(scope, classes);
+                    linked.push(Linked::Again(only));
+                }
 
                 Node::Raise {
                     what: Raised::Class(class),
@@ -1256,7 +1265,7 @@ pub(crate) fn collect_targets(nodes: &[Linked], targets: &mut Vec<FnRef>) {
                 collect_targets(finally, targets);
             }
             Linked::Suppress { body, .. } => collect_targets(body, targets),
-            Linked::Raise { .. } | Linked::Again => {}
+            Linked::Raise { .. } | Linked::Again(_) => {}
         }
     }
 }

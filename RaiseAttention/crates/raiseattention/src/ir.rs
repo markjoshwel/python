@@ -107,6 +107,9 @@ pub enum Raised {
     Class(Expr),
     /// a bare `raise`, or `raise e` of the handler's own exception
     Again,
+    /// `raise e` of the handler's own exception inside `if isinstance(e, X):`, which can only
+    /// be an X
+    Only(Vec<Expr>),
 }
 
 #[derive(Clone, Debug)]
