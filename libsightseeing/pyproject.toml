@@ -1,6 +1,6 @@
 [project]
 name = "libsightseeing"
-version = "2026.12.8"
+version = "2026.12.9"
 description = "find a project's root and its files, minding .gitignore"
 readme = "README.md"
 license = "Unlicense OR 0BSD"
@@ -36,9 +36,9 @@ dev = [
 ]
 
 [project.urls]
-Documentation = "https://github.com/markjoshwel/RaiseAttention/tree/main/src/libsightseeing#readme"
-Repository = "https://github.com/markjoshwel/RaiseAttention/tree/main/src/libsightseeing"
-Issues = "https://github.com/markjoshwel/RaiseAttention/issues"
+Documentation = "https://github.com/markjoshwel/python/tree/main/libsightseeing#readme"
+Repository = "https://github.com/markjoshwel/python/tree/main/libsightseeing"
+Issues = "https://github.com/markjoshwel/python/issues"
 
 [build-system]
 requires = ["hatchling"]
@@ -62,7 +62,7 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.10"
 strict = true
 ignore_missing_imports = true
 
@@ -72,5 +72,5 @@ include = ["libsightseeing/**/*.py"]
 module-docstrings = true
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py310"
 line-length = 100
