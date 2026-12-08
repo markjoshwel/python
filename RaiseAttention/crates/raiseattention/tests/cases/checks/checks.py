@@ -85,3 +85,16 @@ def exists(path: Path) -> str:
 
 def empty(numbers: list[int]) -> int:
     return max(numbers)
+
+
+def listed(base: Path) -> list[str]:
+    for path in base.glob("*.txt"):
+        print(path.relative_to(base))
+    for path in sorted(base.joinpath("src").rglob("*")):
+        print(path.relative_to(base.joinpath("src")))
+    return [path.relative_to(base).as_posix() for path in base.iterdir()]
+
+
+def listed_elsewhere(base: Path, other: Path) -> None:
+    for path in other.glob("*"):
+        print(path.relative_to(base))

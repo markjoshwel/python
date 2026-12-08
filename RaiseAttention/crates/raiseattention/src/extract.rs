@@ -297,7 +297,15 @@ impl Walker<'_> {
                 self.statement = stmt.iter.range();
                 self.expression(&stmt.iter, out);
                 self.bind_opaque(&stmt.target);
+
+                // `for path in base.glob("*")`: each path is under base
+                let depth = self.facts.len();
+                let body = Touches::of_statements(&stmt.body);
+                self.facts
+                    .extend(listed(&stmt.target, &stmt.iter).filter(|fact| body.keeps(fact)));
                 self.statements(&stmt.body, out);
+                self.facts.truncate(depth);
+
                 self.statements(&stmt.orelse, out);
             }
 
@@ -892,6 +900,19 @@ impl Expressions<'_, '_> {
             self.walker.bind_opaque(&generator.target);
             self.visit_expr(&generator.target);
 
+            if let Some(fact) = listed(&generator.target, &generator.iter) {
+                let mut rest = Touches::of_expressions(&generator.ifs);
+                for later in &generators[index + 1..] {
+                    rest.walk_comprehension(later);
+                }
+                for element in elements {
+                    rest.visit_expr(element);
+                }
+                self.walker
+                    .facts
+                    .extend(Some(fact).filter(|fact| rest.keeps(fact)));
+            }
+
             for (at, condition) in generator.ifs.iter().enumerate() {
                 self.visit_expr(condition);
 
@@ -1039,6 +1060,36 @@ fn facts_of(test: &ast::Expr, truth: bool, facts: &mut Vec<Fact>) {
         }
 
         _ => {}
+    }
+}
+
+/// what looping over a directory's listing makes sure of: that each path is under it.
+/// `base.glob()`, `base.rglob()` and `base.iterdir()` join what they find onto base
+fn listed(target: &ast::Expr, iter: &ast::Expr) -> Option<Fact> {
+    let ast::Expr::Name(name) = target else {
+        return None;
+    };
+
+    let iter = match iter {
+        ast::Expr::Call(call)
+            if matches!(call.func.as_ref(), ast::Expr::Name(name) if name.id.as_str() == "sorted")
+                && call.arguments.args.len() == 1 =>
+        {
+            &call.arguments.args[0]
+        }
+        iter => iter,
+    };
+
+    match iter {
+        ast::Expr::Call(call) => match call.func.as_ref() {
+            ast::Expr::Attribute(attribute)
+                if matches!(attribute.attr.id.as_str(), "glob" | "rglob" | "iterdir") =>
+            {
+                Some(Fact::Relative(name.id.to_string(), text(&attribute.value)?))
+            }
+            _ => None,
+        },
+        _ => None,
     }
 }
 

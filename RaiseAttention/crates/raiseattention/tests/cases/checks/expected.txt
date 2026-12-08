@@ -12,7 +12,16 @@ checks.py:82:16: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through exists()
 checks.py:87:12: uncaught ValueError? from max()
     gets out through empty()
-7 places let exceptions out uncaught
+checks.py:95:59: uncaught OSError from base.iterdir()
+    gets out through listed()
+checks.py:100:15: uncaught ValueError? from path.relative_to()
+    gets out through listed_elsewhere()
+9 places let exceptions out uncaught
 calls it couldn't place:
     checks.py:20:13: path.relative_to()
     checks.py:20:57: path.is_relative_to()
+    checks.py:92:15: path.relative_to()
+    checks.py:94:15: path.relative_to()
+    checks.py:95:13: path.relative_to()
+    checks.py:95:13: path.relative_to().as_posix()
+    checks.py:100:15: path.relative_to()
