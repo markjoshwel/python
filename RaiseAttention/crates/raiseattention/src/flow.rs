@@ -4,7 +4,7 @@
 //! handlers have had their say. a finding is an exception that leaves a root:
 //! a function nothing in the project calls, so nothing in the project can catch for
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use serde::Serialize;
 
@@ -156,7 +156,24 @@ pub fn analyse(world: &mut World) -> Analysis {
         }
     }
 
-    for (origin, (classes, routes)) in found {
+    // shortest first, since that's the likeliest place for a handler, then by name, read
+    // from the origin up as they're shown. never by where in memory or which file came first
+    let name = |function: &FnRef| {
+        let module = &world.modules[function.module as usize];
+        (
+            module.funcs[function.index as usize].qualname.as_str(),
+            module.name.as_str(),
+        )
+    };
+
+    for (origin, (classes, mut routes)) in found {
+        routes.sort_by_cached_key(|route| {
+            (
+                route.len(),
+                route.iter().rev().map(name).collect::<Vec<_>>(),
+            )
+        });
+
         // FileNotFoundError beside OSError says nothing OSError didn't
         let names: Vec<String> = classes.keys().cloned().collect();
         let covered = |class: &str| {
@@ -233,7 +250,7 @@ fn ignored(linker: &Linker, module: &Module, origin: &Origin, class: &str) -> bo
 
 struct Flow<'l, 'w> {
     linker: &'l Linker<'w>,
-    escapes: HashMap<FnRef, Escapes>,
+    escapes: BTreeMap<FnRef, Escapes>,
 }
 
 impl<'l, 'w> Flow<'l, 'w> {
@@ -241,7 +258,7 @@ impl<'l, 'w> Flow<'l, 'w> {
     fn settle(linker: &'l Linker<'w>) -> Flow<'l, 'w> {
         let mut flow = Flow {
             linker,
-            escapes: HashMap::new(),
+            escapes: BTreeMap::new(),
         };
 
         loop {

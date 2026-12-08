@@ -55,16 +55,19 @@ fn cases() {
     );
 }
 
+/// every hash map is seeded anew, so a run that leans on one's order differs within
+/// a few tries. the case has to have something whose order can differ: one origin
+/// with many ways out
 #[test]
 fn says_the_same_every_time() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases/handlers");
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases/routes");
 
-    let said: Vec<String> = (0..5)
+    let said: Vec<String> = (0..20)
         .map(|_| {
             let mut world =
                 World::open(&directory, Config::default(), &HashMap::new(), Cache::new()).unwrap();
             let analysis = analyse(&mut world);
-            report::json(&world, &analysis)
+            report::json(&world, &analysis) + &report::text(&world, &analysis, true)
         })
         .collect();
 
