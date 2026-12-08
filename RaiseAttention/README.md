@@ -275,11 +275,10 @@ crates/raiseattention/    the checker, in rust
 editors/zed/              the zed extension
 docs/                     the model, and the .pyras format
 src/standardstubber/      mines the standard library's documentation, in python
-src/libsightseeing/       file finding, a library that lives here
-src/libsoulsearching/     virtual environment finding, another
 ```
 
-the two libraries are python, and the checker doesn't use them any more
+it lives in [markjoshwel/python](https://github.com/markjoshwel/python), beside the rest of
+my common python stuff
 
 ## licence
 

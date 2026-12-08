@@ -24,9 +24,9 @@ classifiers = [
 ]
 
 [project.urls]
-Documentation = "https://github.com/markjoshwel/RaiseAttention/blob/main/README.md"
-Repository = "https://github.com/markjoshwel/RaiseAttention"
-Issues = "https://github.com/markjoshwel/RaiseAttention/issues"
+Documentation = "https://github.com/markjoshwel/python/tree/main/RaiseAttention#readme"
+Repository = "https://github.com/markjoshwel/python/tree/main/RaiseAttention"
+Issues = "https://github.com/markjoshwel/python/issues"
 
 # the checker is a rust binary, packaged for pip the way ruff and uv are
 [build-system]
@@ -40,20 +40,16 @@ strip = true
 # without it a build from source would use whatever rust is the default
 include = [{ path = "rust-toolchain.toml", format = "sdist" }]
 
-# the python packages that live here beside it
+# the python that lives here beside it
 [tool.uv.workspace]
-members = ["src/libsoulsearching", "src/libsightseeing", "src/standardstubber"]
+members = ["src/standardstubber"]
 
 [tool.uv.sources]
-libsoulsearching = { workspace = true }
-libsightseeing = { workspace = true }
 standardstubber = { workspace = true }
 
 [dependency-groups]
 dev = [
     "basedpyright>=1.37.2",
-    "libsightseeing",
-    "libsoulsearching",
     "meadoc>=2026.12.8",
     "mypy>=1.19.1",
     "pytest>=9.0.2",
@@ -62,7 +58,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["src/libsoulsearching/tests", "src/libsightseeing/tests", "src/standardstubber/tests"]
+testpaths = ["src/standardstubber/tests"]
 python_files = ["test_*.py"]
 addopts = ["--strict-markers", "--strict-config"]
 markers = [
@@ -76,15 +72,13 @@ python_version = "3.11"
 strict = true
 namespace_packages = true
 explicit_package_bases = true
-mypy_path = "src/libsoulsearching:src/libsightseeing:src/standardstubber"
+mypy_path = "src/standardstubber"
 ignore_missing_imports = true
 exclude = ["tests/"]
 
 [tool.basedpyright]
 pythonVersion = "3.11"
 include = [
-    "src/libsoulsearching/libsoulsearching",
-    "src/libsightseeing/libsightseeing",
     "src/standardstubber/standardstubber",
 ]
 strict = ["*"]

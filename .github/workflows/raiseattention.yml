@@ -1,11 +1,18 @@
-name: qc
+name: raiseattention
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths: ['RaiseAttention/**', '.github/workflows/raiseattention.yml']
   pull_request:
     branches: [main]
+    paths: ['RaiseAttention/**', '.github/workflows/raiseattention.yml']
+
+# raiseattention is one folder of markjoshwel/python
+defaults:
+  run:
+    working-directory: RaiseAttention
 
 jobs:
   # check flake evaluates correctly
@@ -32,32 +39,6 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@main
       - run: nix run .#unit-tests
 
-  # integration tests via nix - linux
-  # these actually invoke poetry, pipenv, pdm, uv, rye, hatch
-  soulsearching-integration-tests-nix:
-    name: 'run integration tests (nix run .#integration-tests)'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: DeterminateSystems/magic-nix-cache-action@main
-      - run: nix run .#integration-tests
-
-  # integration tests via nix - macos
-  # disabled: integration shell requires Linux-specific packages (glibc)
-  # integration-tests-nix-macos:
-  #   name: 'run integration tests on macos (nix run .#integration-tests)'
-  #   runs-on: macos-latest
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: cachix/install-nix-action@v31
-  #       with:
-  #         github_access_token: ${{ secrets.GITHUB_TOKEN }}
-  #     - uses: DeterminateSystems/magic-nix-cache-action@main
-  #     - run: nix run .#integration-tests
-
   # lint and type check via nix
   nix-lint-and-typecheck:
     name: 'run linters (nix run .#lint)'
@@ -80,17 +61,15 @@ jobs:
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
       - uses: DeterminateSystems/magic-nix-cache-action@main
-      - run: nix build .#libsoulsearching
-      - run: nix build .#libsightseeing
       - run: nix build .#raiseattention
       - uses: actions/upload-artifact@v4
         with:
           name: dist
-          path: result/
+          path: RaiseAttention/result/
           retention-days: 7
 
   # compatibility matrix
-  # verifies all tests pass across platforms and python versions
+  # the python that's left, the standard library miner, across platforms and versions
   compat:
     name: 'compat: python ${{ matrix.python-version }} on ${{ matrix.os }}'
     runs-on: ${{ matrix.os }}
@@ -107,10 +86,8 @@ jobs:
         with:
           version: 'latest'
           enable-cache: true
-      - name: run the libraries' tests
-        run: |
-          uv run --no-project --with pytest --with ./src/libsoulsearching pytest src/libsoulsearching/tests -v --tb=short
-          uv run --no-project --with pytest --with ./src/libsightseeing pytest src/libsightseeing/tests -v --tb=short
+      - name: run the miner's tests
+        run: uv run --no-project --with pytest --with ./src/standardstubber pytest src/standardstubber/tests -v --tb=short
 
   # the checker itself
   checker:

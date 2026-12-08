@@ -8,8 +8,6 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "libsightseeing",
-    "libsoulsearching",
     "raiseattention",
     "standardstubber",
 ]
@@ -230,42 +228,14 @@ wheels = [
 [[package]]
 name = "libsightseeing"
 version = "2026.12.8"
-source = { editable = "src/libsightseeing" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pathspec" },
 ]
-
-[package.optional-dependencies]
-dev = [
-    { name = "pytest" },
+sdist = { url = "https://files.pythonhosted.org/packages/94/2c/4b6f942643302665078b4448c2c9cb8604397ee13c562c671eebd5f3a2f2/libsightseeing-2026.12.8.tar.gz", hash = "sha256:3f1fef74f862e4098b8560906ffe937560aa08222b502b7b418f3159aaad41b8", size = 16429, upload-time = "2026-12-08T09:44:25.727Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d6/39/c8c020984732a0b69936d87fb07edcd3792446acb07f0cc3aac3002113dd/libsightseeing-2026.12.8-py3-none-any.whl", hash = "sha256:b29e95e817e462c798dfdb08c879514775df990b29728e76ab7efc31992450f5", size = 7089, upload-time = "2026-12-08T09:44:24.863Z" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "pathspec", specifier = ">=1.0.0" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
-]
-provides-extras = ["dev"]
-
-[[package]]
-name = "libsoulsearching"
-version = "0.1.1"
-source = { editable = "src/libsoulsearching" }
-dependencies = [
-    { name = "typing-extensions" },
-]
-
-[package.optional-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
-    { name = "typing-extensions", specifier = ">=4.6.0" },
-]
-provides-extras = ["dev"]
 
 [[package]]
 name = "meadoc"
@@ -420,14 +390,12 @@ wheels = [
 
 [[package]]
 name = "raiseattention"
-version = "2026.12.8"
+version = "2026.12.9b1"
 source = { editable = "." }
 
 [package.dev-dependencies]
 dev = [
     { name = "basedpyright" },
-    { name = "libsightseeing" },
-    { name = "libsoulsearching" },
     { name = "meadoc" },
     { name = "mypy" },
     { name = "pytest" },
@@ -440,8 +408,6 @@ dev = [
 [package.metadata.requires-dev]
 dev = [
     { name = "basedpyright", specifier = ">=1.37.2" },
-    { name = "libsightseeing", editable = "src/libsightseeing" },
-    { name = "libsoulsearching", editable = "src/libsoulsearching" },
     { name = "meadoc", specifier = ">=2026.12.8" },
     { name = "mypy", specifier = ">=1.19.1" },
     { name = "pytest", specifier = ">=9.0.2" },

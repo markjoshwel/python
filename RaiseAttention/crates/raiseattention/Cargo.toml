@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.98"
 description = "where haven't you caught your exceptions? an uncaught exception checker for python"
 license = "Unlicense OR 0BSD"
-repository = "https://github.com/markjoshwel/RaiseAttention"
+repository = "https://github.com/markjoshwel/python"
 readme = "../../README.md"
 
 [dependencies]

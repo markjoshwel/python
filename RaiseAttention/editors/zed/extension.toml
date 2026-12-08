@@ -4,7 +4,7 @@ description = "where haven't you caught your exceptions? uncaught exceptions in 
 version = "2026.12.9-beta.1"
 schema_version = 1
 authors = ["Mark Joshwel <mark@joshwel.co>"]
-repository = "https://github.com/markjoshwel/RaiseAttention"
+repository = "https://github.com/markjoshwel/python"
 
 [language_servers.raiseattention]
 name = "RaiseAttention"

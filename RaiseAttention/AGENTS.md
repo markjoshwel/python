@@ -25,8 +25,6 @@ crates/raiseattention/tests/
   lsp.rs        a conversation with the language server
 editors/zed/    the zed extension, its own cargo project (wasm32-wasip2)
 src/standardstubber/    python: mines cpython's documentation into stdlib-3.15.pyras
-src/libsightseeing/     python libraries that live in this repository.
-src/libsoulsearching/   the checker doesn't use them
 ```
 
 a file goes extract → link → flow → report. extraction knows one file and nothing else,
@@ -41,7 +39,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-and for the python, from the repository root after `uv sync --group dev`:
+and for the python, from this folder after `uv sync --group dev`:
 
 ```text
 uv run ruff check src && uv run ruff format --check src
@@ -83,12 +81,24 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
 - `clippy --fix` once turned a comparison in `tests/lsp.rs` into one that never matched.
   run the tests after it
 
+## the repository
+
+this folder is one project in [markjoshwel/python](https://github.com/markjoshwel/python).
+commands here run from `RaiseAttention/`, not the repository root
+
+- commit messages start with `raiseattention: `, and tags with `raiseattention-`, like
+  `raiseattention-2026.12.9-beta.1`
+- CI is `.github/workflows/raiseattention.yml` at the repository root, since github only
+  reads workflows from there
+- libsightseeing and libsoulsearching used to live in `src/`. libsightseeing is its own
+  project in the repository now, and libsoulsearching was dropped
+
 ## style
 
 - lowercase, british, terse. no full stop at the end of a paragraph, a list item or a
   table cell
 - comments say why, not what
-- the python follows the [meadow](https://github.com/markjoshwel/meadow) docstring format
+- the python follows the [meadow](https://github.com/markjoshwel/python/tree/main/meadow) docstring format
   and `Path.joinpath`, never `/`
 - versions are the day of release: `2026.12.9`, or `2026.12.9b1` for a beta, which cargo
   spells `2026.12.9-beta.1`
@@ -111,6 +121,5 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
 - no code actions in the language server
 - findings in a project's dev scripts drown out the rest: there's no grouping by root
 - only python 3.15's standard library is mined. 3.16 was at alpha 2 when this was written
-- the nix flake check fails, since nixpkgs dropped `rye`. it fails on main too
 - it's on PyPI as a beta, with wheels for macos and linux only. it isn't on crates.io or
   in zed's extensions
