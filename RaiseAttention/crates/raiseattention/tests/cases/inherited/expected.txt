@@ -4,8 +4,6 @@ inherited.py:9:13: uncaught OSError from file.write()
     gets out through Store.save() ← Cached.save() ← main() ← inherited.py itself
 inherited.py:20:16: uncaught json.JSONDecodeError from super().decode()
     gets out through Lenient.decode() ← main() ← inherited.py itself
-inherited.py:25:11: uncaught json.JSONDecodeError from Lenient()
-    gets out through main() ← inherited.py itself
 inherited.py:25:28: uncaught EOFError from input()
     gets out through main() ← inherited.py itself
-5 places let exceptions out uncaught
+4 places let exceptions out uncaught

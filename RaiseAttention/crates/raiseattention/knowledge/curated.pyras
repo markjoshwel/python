@@ -132,6 +132,8 @@ json.{loads,load}: json.JSONDecodeError
 # a circular reference is the only ValueError, unless allow_nan=False is asked for
 json.{dumps,dump}: TypeError, ValueError~
 json.JSONDecoder.{decode,raw_decode}: json.JSONDecodeError
+# the class's description is about decoding, which its methods do
+json.{JSONDecoder,JSONEncoder}: -
 tomllib.{loads,load}: tomllib.TOMLDecodeError
 
 ast.parse: SyntaxError!, ValueError?
