@@ -41,8 +41,12 @@ fn add(out: &mut Escapes, key: (String, u32), escape: Escape) {
     }
 }
 
-/// what gets out from one origin: its classes, and the ways out
-type Gathered = (BTreeMap<String, Kind>, Vec<Vec<FnRef>>);
+/// what gets out from one origin: its classes, the ways out, and the classes by root
+type Gathered = (
+    BTreeMap<String, Kind>,
+    Vec<Vec<FnRef>>,
+    BTreeMap<FnRef, BTreeMap<String, Kind>>,
+);
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Escaped {
@@ -57,6 +61,8 @@ pub struct Finding {
     pub classes: Vec<Escaped>,
     /// one chain of calls per root it escapes, from the root down to the origin's function
     pub routes: Vec<Vec<FnRef>>,
+    /// each root it gets out of, with the classes that get out of that one
+    pub roots: Vec<(FnRef, Vec<Escaped>)>,
 }
 
 /// something wrong with how the project talks to us, not with its exceptions
@@ -202,8 +208,12 @@ pub fn analyse(world: &mut World) -> Analysis {
                 continue;
             }
 
-            let (classes, routes) = found.entry(*origin).or_default();
+            let (classes, routes, by_root) = found.entry(*origin).or_default();
             classes.insert(class.clone(), escape.kind);
+            by_root
+                .entry(*function)
+                .or_default()
+                .insert(class.clone(), escape.kind);
 
             let route = flow.route(*function, &(class.clone(), *origin));
             if !routes.contains(&route) {
@@ -222,7 +232,7 @@ pub fn analyse(world: &mut World) -> Analysis {
         )
     };
 
-    for (origin, (classes, mut routes)) in found {
+    for (origin, (classes, mut routes, by_root)) in found {
         routes.sort_by_cached_key(|route| {
             (
                 route.len(),
@@ -231,21 +241,29 @@ pub fn analyse(world: &mut World) -> Analysis {
         });
 
         // FileNotFoundError beside OSError says nothing OSError didn't
-        let names: Vec<String> = classes.keys().cloned().collect();
-        let covered = |class: &str| {
-            names.iter().any(|other| {
-                other != class && linker.is_a(class, other) && !linker.is_a(other, class)
-            })
+        let uncovered = |classes: BTreeMap<String, Kind>| {
+            let names: Vec<String> = classes.keys().cloned().collect();
+            let covered = |class: &str| {
+                names.iter().any(|other| {
+                    other != class && linker.is_a(class, other) && !linker.is_a(other, class)
+                })
+            };
+
+            classes
+                .into_iter()
+                .filter(|(class, _)| !covered(class))
+                .map(|(class, kind)| Escaped { class, kind })
+                .collect()
         };
 
         analysis.findings.push(Finding {
             origin: linker.origins[origin as usize].clone(),
-            classes: classes
-                .into_iter()
-                .filter(|(class, _)| !covered(class))
-                .map(|(class, kind)| Escaped { class, kind })
-                .collect(),
+            classes: uncovered(classes),
             routes,
+            roots: by_root
+                .into_iter()
+                .map(|(root, classes)| (root, uncovered(classes)))
+                .collect(),
         });
     }
 

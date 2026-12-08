@@ -37,6 +37,10 @@ enum Command {
         /// list the calls it couldn't place, which it says nothing about
         #[arg(long)]
         unplaced: bool,
+
+        /// group the findings by the root they get out of, where a handler would catch them
+        #[arg(long)]
+        by_root: bool,
     },
 
     /// list what can leave each function, caught further up or not
@@ -126,6 +130,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             json,
             stats,
             unplaced,
+            by_root,
         } => {
             let (world, mut analysis, wanted) = open(&project)?;
 
@@ -143,6 +148,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 "{}",
                 if json {
                     report::json(&world, &analysis, unplaced)
+                } else if by_root {
+                    report::by_root(&world, &analysis, stats, unplaced)
                 } else {
                     report::text(&world, &analysis, stats, unplaced)
                 }

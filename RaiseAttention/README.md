@@ -58,6 +58,7 @@ raiseattention check --level strict   # the maybes too
 raiseattention check --json           # for programs
 raiseattention check --stats          # and how much of the project it understood
 raiseattention check --unplaced       # and the calls it couldn't place
+raiseattention check --by-root        # grouped by the root they get out of, to see where to catch
 raiseattention raises src/app.py      # what leaves each function, caught further up or not
 raiseattention lsp                    # serve an editor over stdio
 ```
@@ -204,7 +205,9 @@ in CI:
 - run: raiseattention check
 ```
 
-`--unplaced` lists what it isn't looking at, without changing the exit code
+`--unplaced` lists what it isn't looking at, and `--by-root` groups the same findings by
+the root they get out of, most first. neither changes the exit code. `--json` always has
+both groupings: `findings`, and `roots` with each one's indices into it
 
 what to tell a coding agent:
 

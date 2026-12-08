@@ -1,5 +1,6 @@
 //! every directory in tests/cases is a small project, and expected.txt beside it is what
-//! `raiseattention check` should say of it
+//! `raiseattention check` should say of it. expected-by-root.txt, where there is one, is
+//! what `check --by-root` should
 //!
 //! to write the expected.txt files anew, run the tests with RAISEATTENTION_BLESS=1,
 //! and read the diff before believing it
@@ -48,6 +49,19 @@ fn cases() {
                 .into_owned();
             eprintln!("--- {name} said:\n{said}");
             failed.push(name);
+        }
+
+        // and grouped by root, where a case asks for it
+        let expected = directory.join("expected-by-root.txt");
+        if expected.is_file() {
+            let said = report::by_root(&world, &analysis, false, true);
+            if bless {
+                std::fs::write(&expected, &said).unwrap();
+            } else if std::fs::read_to_string(&expected).unwrap() != said {
+                let name = directory.file_name().unwrap().to_string_lossy();
+                eprintln!("--- {name}, by root, said:\n{said}");
+                failed.push(format!("{name}, by root"));
+            }
         }
     }
 
