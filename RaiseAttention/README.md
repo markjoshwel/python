@@ -15,6 +15,7 @@ version 2026.12.8, unreleased.
 - [what does it tell?](#what-does-it-tell)
 - [how much does it tell?](#how-much-does-it-tell)
 - [telling it you know](#telling-it-you-know)
+- [as a gate](#as-a-gate)
 - [configuration](#configuration)
 - [how does it know what raises?](#how-does-it-know-what-raises)
 - [what it can't do](#what-it-cant-do)
@@ -47,11 +48,13 @@ raiseattention check src/app.py       # the project, but only told about one fil
 raiseattention check --level strict   # the maybes too
 raiseattention check --json           # for programs
 raiseattention check --stats          # and how much of the project it understood
+raiseattention check --unplaced       # and the calls it couldn't place
 raiseattention raises src/app.py      # what leaves each function, caught further up or not
 raiseattention lsp                    # serve an editor over stdio
 ```
 
-`check` exits with 0 if nothing gets out, 1 if something does, and 2 if it couldn't look
+`check` exits with 0 if nothing gets out, 1 if something does, and 2 if it couldn't look.
+[as a gate](#as-a-gate) has more
 
 ### zed
 
@@ -165,11 +168,45 @@ or on the line it starts on, or the `def` line of the function it gets out of
 settings = json.loads(path.read_text())  # ra: ignore[OSError, UnicodeDecodeError]
 ```
 
-`# raiseattention: ignore[...]` works too. an ignore without brackets is told off
-instead of obeyed
+`# raiseattention: ignore[...]` works too, and anything after the brackets is yours, for
+saying why. an ignore without brackets is told off instead of obeyed
+
+an ignore that stops nothing is told off too, and so is a class in a docstring's raises
+that can't get out of the function, so they don't pile up. where it can't see everything,
+like a line with a call it couldn't place, it keeps quiet
 
 what a framework catches for you is known: `fastapi.HTTPException`, `click.ClickException`,
 `django.Http404` and friends, and anything given to `@app.exception_handler(...)`
+
+## as a gate
+
+`check` is meant to fail a build, or to be what a coding agent has to pass before it
+calls work done. it says the same on every run and every platform
+
+| exit | means |
+| --- | --- |
+| 0 | nothing gets out, and every ignore and docstring raises still stops something |
+| 1 | something gets out, or an ignore or a docstring raises needs fixing |
+| 2 | it couldn't look: a path that isn't there, or configuration it can't read |
+
+in CI:
+
+```yaml
+- run: raiseattention check
+```
+
+`--unplaced` lists what it isn't looking at, without changing the exit code
+
+what to tell a coding agent:
+
+```text
+run `raiseattention check` and make it pass before you call the work done. for each
+exception it says gets out:
+- catch it where something can be done about it, or fix the code so it can't happen
+- if letting it out is part of the function's contract, put it in the docstring's raises
+- only if neither fits, `# ra: ignore[TheClass] why`, with the reason after the brackets
+an ignore or a raises entry that no longer stops anything fails the check too. remove it
+```
 
 ## configuration
 
@@ -214,7 +251,8 @@ level = "strict"
 
 - it isn't a type checker. it follows imports, annotations, `x = Class()`, `self`, return
   types, properties, overrides and protocols, and guesses by method name where that's
-  safe. what it can't place, it says nothing about. `--stats` shows how much that is
+  safe. what it can't place, it says nothing about. `--stats` shows how much that is, and
+  `--unplaced` which calls
 - compiled extension modules that aren't in a `.pyras` file are silent
 - a function kept in a dict or a list and called from there looks like nothing calls it
 - there's no cache on disk. it's fast enough to not want one

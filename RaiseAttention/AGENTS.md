@@ -76,7 +76,10 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
 - output has to be the same on every run. keep to `BTreeMap` and sorted vectors anywhere
   order can reach the output
 - the cases run with `external = false`, so nothing installed is read and they say the
-  same on every machine
+  same on every machine. a case that sets `venv` brings its own installed packages,
+  like `cases/installed`. `.gitignore` ignores `lib/`, so `git add -f` them
+- paths in a report are written with `/` on every platform, and the cases are checked out
+  with lf line endings. the `checker` job in CI runs on linux, windows and macos
 - `clippy --fix` once turned a comparison in `tests/lsp.rs` into one that never matched.
   run the tests after it
 
@@ -97,11 +100,15 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
   "possible native exception"
 - functions kept in a dict or list and called from there aren't followed, so they look
   like roots, which is right by accident
-- no typing of loop variables, comprehension variables or generics
-- nothing says when an ignore comment or a docstring's `raises` is no longer needed
+- no typing of loop variables, comprehension variables or generics. with call results
+  that aren't typed, these are most of what `check --unplaced` lists
+- nothing follows values, so a raise that guards against a bug, a parse of data the
+  program wrote itself, or `min(x) if x else 0` are told all the same
+- `raise error` after `isinstance(error, X)` in a handler re-raises all it caught, not X
+- the same class from the same call keeps the kind it came with first, so a docstring's
+  condition can lose to a maybe its package's source raises too
 - no code actions in the language server
 - findings in a project's dev scripts drown out the rest: there's no grouping by root
 - only python 3.15's standard library is mined. 3.16 was at alpha 2 when this was written
-- the nix flake and the CI workflow were rewritten for the rust build, and CI has never
-  run
+- the nix flake check fails, since nixpkgs dropped `rye`. it fails on main too
 - nothing is published: not to PyPI, crates.io or zed's extensions
