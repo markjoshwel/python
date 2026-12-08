@@ -1,25 +1,35 @@
-conditions.py:13:12: uncaught tomllib.TOMLDecodeError from tomllib.loads()
+conditions.py:14:12: uncaught tomllib.TOMLDecodeError from tomllib.loads()
     gets out through settings() ← main() ← conditions.py itself
-conditions.py:13:26: uncaught OSError, UnicodeDecodeError from path.read_text()
+conditions.py:14:26: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through settings() ← main() ← conditions.py itself
-conditions.py:17:12: uncaught ValueError from int()
+conditions.py:18:12: uncaught ValueError from int()
     gets out through answer() ← main() ← conditions.py itself
-conditions.py:17:16: uncaught EOFError from input()
+conditions.py:18:16: uncaught EOFError from input()
     gets out through answer() ← main() ← conditions.py itself
-conditions.py:21:12: uncaught KeyError from os.environ[…]
+conditions.py:22:12: uncaught KeyError from os.environ[…]
     gets out through main() ← conditions.py itself
-conditions.py:24:10: uncaught OSError from open()
+conditions.py:25:10: uncaught OSError from open()
     gets out through main() ← conditions.py itself
-conditions.py:25:17: uncaught json.JSONDecodeError from json.load()
+conditions.py:26:17: uncaught json.JSONDecodeError from json.load()
     gets out through main() ← conditions.py itself
-conditions.py:26:11: uncaught json.JSONDecodeError from json_loads()
+conditions.py:27:11: uncaught json.JSONDecodeError from json_loads()
     gets out through main() ← conditions.py itself
-conditions.py:26:22: uncaught OSError, UnicodeDecodeError from sys.stdin.read()
+conditions.py:27:22: uncaught OSError, UnicodeDecodeError from sys.stdin.read()
     gets out through main() ← conditions.py itself
-conditions.py:28:5: uncaught OSError from subprocess.run()
+conditions.py:29:5: uncaught OSError from subprocess.run()
     gets out through main() ← conditions.py itself
-conditions.py:29:5: uncaught OSError, subprocess.CalledProcessError from subprocess.run()
+conditions.py:30:5: uncaught OSError, subprocess.CalledProcessError from subprocess.run()
     gets out through main() ← conditions.py itself
-conditions.py:30:5: uncaught OSError, subprocess.TimeoutExpired from subprocess.run()
+conditions.py:31:5: uncaught OSError, subprocess.TimeoutExpired from subprocess.run()
     gets out through main() ← conditions.py itself
-12 places let exceptions out uncaught
+conditions.py:38:12: uncaught EOFError, NotImplementedError, OSError, UnicodeDecodeError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.read()
+    gets out through member()
+conditions.py:42:10: uncaught NotImplementedError, OSError, UnicodeDecodeError, zipfile.BadZipFile from archive.open()
+    gets out through opened()
+conditions.py:43:16: uncaught EOFError, OSError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from file.read()
+    gets out through opened()
+conditions.py:48:5: uncaught EOFError, NotImplementedError, OSError, ValueError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.extract()
+    gets out through unpacked()
+conditions.py:49:5: uncaught EOFError, NotImplementedError, OSError, ValueError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.extractall()
+    gets out through unpacked()
+17 places let exceptions out uncaught

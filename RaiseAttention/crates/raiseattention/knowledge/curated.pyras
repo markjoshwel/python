@@ -172,8 +172,17 @@ csv.{reader,writer,DictReader,DictWriter}: -
 configparser.ConfigParser.read: configparser.Error
 configparser.ConfigParser.{get,getint,getfloat,getboolean}: configparser.Error, ValueError?
 zipfile.ZipFile: zipfile.BadZipFile, OSError unless memory
-# a member that's encrypted, with no password or the wrong one, is a RuntimeError
-zipfile.ZipFile.{read,open,extract,extractall}: zipfile.BadZipFile, OSError, RuntimeError, KeyError?
+# a member that's encrypted, with no password or the wrong one, is a RuntimeError. one
+# that's corrupt raises what its compression does, one that ends early EOFError, and one
+# compressed in a way zipfile can't read NotImplementedError, all the archive's doing. a
+# closed archive's ValueError is a bug, but extract's for a member it can make no name of
+# isn't. read from python 3.15's zipfile
+zipfile.ZipFile.open: zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError!, UnicodeDecodeError, KeyError?, ValueError~
+zipfile.ZipFile.open -> zipfile.ZipExtFile
+zipfile.ZipFile.read: zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError!, UnicodeDecodeError, zlib.error, lzma.LZMAError, compression.ZstdError, EOFError, KeyError?, ValueError~
+zipfile.ZipFile.{extract,extractall}: zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError!, UnicodeDecodeError, zlib.error, lzma.LZMAError, compression.ZstdError, EOFError, KeyError?, ValueError!
+zipfile.ZipExtFile.{read,read1,readline,readlines,peek,seek}: zipfile.BadZipFile, OSError, zlib.error, lzma.LZMAError, compression.ZstdError, EOFError, ValueError~
+zipfile.ZipExtFile.{close,tell,readable,seekable,__enter__,__exit__}: -
 zipfile.ZipFile.testzip: OSError, RuntimeError
 zipfile.ZipFile.{namelist,infolist,close,__enter__,__exit__}: -
 tarfile.open: tarfile.TarError, OSError
