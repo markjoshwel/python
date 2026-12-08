@@ -25,7 +25,7 @@ str.{index,rindex}: ValueError?
 # utf-8 can't encode a lone surrogate, which json and os.fsdecode can both hand over
 str.encode: UnicodeEncodeError? unless errors unless 2
 str.{format,format_map}: KeyError?, IndexError?
-str.{__getitem__,__iter__}: IndexError?
+str.__getitem__: IndexError?
 
 str.{capitalize,casefold,center,expandtabs,join,ljust,lower,lstrip,removeprefix,removesuffix} -> str
 str.{replace,rjust,rstrip,strip,swapcase,title,translate,upper,zfill,format,format_map} -> str
@@ -147,6 +147,16 @@ pathlib.PurePath.{parts} = tuple[str, ...]
 pathlib.Path.{parts} = tuple[str, ...]
 pathlib.Path.as_posix -> str
 pathlib.PurePath.as_posix -> str
+pathlib.PurePath.parents = tuple[pathlib.PurePath, ...]
+pathlib.Path.parents = tuple[pathlib.Path, ...]
+# what's read is text or bytes, whatever it raises reading it
+pathlib.Path.read_text -> str
+pathlib.Path.read_bytes -> bytes
+http.client.HTTPResponse.read -> bytes
+io.TextIOWrapper.{read,readline} -> str
+io.TextIOWrapper.readlines -> list[str]
+# a walk gives each directory, its directories and its files
+os.walk -> Iterator[tuple[str, list[str], list[str]]]
 
 
 # locks, entered and left
@@ -154,3 +164,15 @@ pathlib.PurePath.as_posix -> str
 threading.Lock.{__enter__,__exit__,acquire,locked}: -
 threading.RLock.{__enter__,__exit__,acquire}: -
 threading.{Condition,Semaphore,BoundedSemaphore}.{__enter__,__exit__,acquire}: -
+
+
+# the rest of the standard library, as far as it's been needed
+
+typing.{ParamSpec,TypeVarTuple,NewType}: -
+# a range with nothing in it, or a sequence with nothing in it
+random.{randint,randrange}: ValueError? unless literal
+random.choice: IndexError?
+random.{random,uniform,shuffle,seed}: -
+# writing to a closed or broken stdout is left out, as it is for print
+sys.stdout.{write,flush}: -
+sys.stderr.{write,flush}: -

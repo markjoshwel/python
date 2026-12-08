@@ -31,6 +31,18 @@ pub enum Expr {
     /// one member of a container: `b` in `a, b = pair`, `pair[1]`, or any of them for an
     /// index that isn't written out. `demonic` only
     Nth(Box<Expr>, Option<i64>),
+    /// a slice of the inner expression, which is of its class: `args[1:]`. `demonic` only
+    Sliced(Box<Expr>),
+    /// what `demonic` makes of something, and what the other levels do: `cast(T, x)` is a T
+    /// to `demonic`, and what it was before to the rest
+    Demonic(Box<Expr>, Box<Expr>),
+    /// an instance of the class an annotation names, as `x: T` binds x to one
+    Annotated(Box<Expr>),
+    /// an annotation of one of several classes, `str | Path`, and the one the other levels
+    /// take it to be. `demonic` takes it to be none of them, unless they say the same
+    Either(Vec<Expr>, Box<Expr>),
+    /// one of several values, `a if test else b`, if they say the same. `demonic` only
+    Any(Vec<Expr>),
     Unknown,
 }
 
@@ -40,6 +52,7 @@ impl Expr {
         match self {
             Expr::Name(name) | Expr::Attr(_, name) => Some(name),
             Expr::Call(inner) => inner.last(),
+            Expr::Demonic(_, before) | Expr::Either(_, before) => before.last(),
             _ => None,
         }
     }
@@ -56,16 +69,26 @@ impl Expr {
             Expr::Tuple(_) => "(…)".into(),
             Expr::Many(inner) => format!("[{}]", inner.render()),
             Expr::Each(inner) => format!("each of {}", inner.render()),
-            Expr::Builtin(_, inner) => inner.render(),
-            Expr::Members(_) | Expr::Nth(..) | Expr::Unknown => "…".into(),
+            Expr::Builtin(_, inner) | Expr::Annotated(inner) => inner.render(),
+            Expr::Demonic(_, before) | Expr::Either(_, before) => before.render(),
+            Expr::Members(_) | Expr::Nth(..) | Expr::Sliced(_) | Expr::Any(_) | Expr::Unknown => {
+                "…".into()
+            }
         }
     }
 
     /// whether name resolution outside `demonic` can make nothing of it
     pub fn unknown(&self) -> bool {
         match self {
-            Expr::Unknown | Expr::Members(_) | Expr::Nth(..) => true,
-            Expr::Builtin(_, inner) => inner.unknown(),
+            Expr::Unknown
+            | Expr::Members(_)
+            | Expr::Nth(..)
+            | Expr::Sliced(_)
+            | Expr::Annotated(_)
+            | Expr::Any(_) => true,
+            Expr::Builtin(_, inner) | Expr::Demonic(_, inner) | Expr::Either(_, inner) => {
+                inner.unknown()
+            }
             _ => false,
         }
     }

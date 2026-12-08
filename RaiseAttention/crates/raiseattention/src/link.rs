@@ -439,13 +439,58 @@ impl<'w> Linker<'w> {
                 let found = match self.demonic(key.0) {
                     // a guess at which binding it is won't do: every one has to say the same
                     true => {
-                        let values: Vec<Val> =
-                            binds.iter().map(|bind| self.bound(key.0, bind)).collect();
-                        values
+                        let mut unions = Vec::new();
+                        let mut values = Vec::new();
+                        // `start = start.parent` is followed once the rest say what start is
+                        let mut again = Vec::new();
+                        for bind in binds {
+                            match bind {
+                                Bind::Annot(Expr::Either(members, _)) => unions.push(members),
+                                Bind::Value(value) | Bind::Unpacked(value)
+                                    if mentions(value, name) =>
+                                {
+                                    again.push(bind)
+                                }
+                                bind => values.push(self.bound(key.0, bind)),
+                            }
+                        }
+                        let found = values
                             .into_iter()
                             .map(Some)
                             .reduce(|a, b| agree(a?, b?))
-                            .flatten()
+                            .flatten();
+
+                        // `start: str | Path` made a Path all through is a Path. where it's
+                        // used as a str, a type checker would have it narrowed first
+                        let fits = |linker: &mut Linker, found: &Val| {
+                            unions.iter().all(|members| {
+                                members.iter().any(|member| {
+                                    agree(linker.annotated(key.0, member), found.clone()).is_some()
+                                })
+                            })
+                        };
+                        let found = match found {
+                            Some(found) if fits(self, &found) => Some(found),
+                            _ => None,
+                        };
+
+                        // if start is a Path, start.parent is one too, and so it stays a Path.
+                        // if they don't agree, what was worked out meanwhile may be wrong
+                        match found {
+                            Some(found) if !again.is_empty() => {
+                                let before: HashSet<(FnRef, String)> =
+                                    self.names.keys().cloned().collect();
+                                self.names.insert(key.clone(), found.clone());
+                                let holds = again.iter().all(|bind| {
+                                    agree(self.bound(key.0, bind), found.clone()).is_some()
+                                });
+                                if !holds {
+                                    self.names.retain(|name, _| before.contains(name));
+                                }
+                                holds.then_some(found)
+                            }
+                            found => found,
+                        }
                     }
                     false => binds
                         .iter()
@@ -466,13 +511,35 @@ impl<'w> Linker<'w> {
         Val::Ext(name.into())
     }
 
+    /// one of what going over something gives
+    fn each(&mut self, scope: FnRef, values: &Expr) -> Val {
+        match self.eval(scope, values) {
+            Val::Many(each, _) => *each,
+            Val::Mapping(key, _) => *key,
+            // a tuple's members, if they're all of one class
+            Val::Members(members) if self.demonic(scope) => agreed(members),
+            // text goes over as text, and bytes as numbers
+            Val::ExtInstance(class) if self.demonic(scope) => match class.as_str() {
+                "str" => Val::ExtInstance(class),
+                "bytes" | "bytearray" => Val::ExtInstance("int".into()),
+                _ => Val::Unknown,
+            },
+            _ => Val::Unknown,
+        }
+    }
+
+    /// an instance of the class an annotation names
+    fn annotated(&mut self, scope: FnRef, annotation: &Expr) -> Val {
+        match self.eval(scope, annotation) {
+            // `dict[str, int]` is an instance already
+            Val::ExtInstance(class) if self.demonic(scope) => Val::ExtInstance(class),
+            class => instance(class),
+        }
+    }
+
     fn bound(&mut self, scope: FnRef, bind: &Bind) -> Val {
         match bind {
-            Bind::Annot(annotation) => match self.eval(scope, annotation) {
-                // `dict[str, int]` is an instance already
-                Val::ExtInstance(class) if self.demonic(scope) => Val::ExtInstance(class),
-                class => instance(class),
-            },
+            Bind::Annot(annotation) => self.annotated(scope, annotation),
             Bind::Value(value) => self.eval(scope, value),
             // a `@contextmanager` is written as giving a Generator[X], and entering it gives X
             Bind::Enter(value) => match self.eval(scope, value) {
@@ -529,11 +596,7 @@ impl<'w> Linker<'w> {
                 let each = instance(self.eval(scope, class));
                 Val::Many(Box::new(each), None)
             }
-            Expr::Each(values) => match self.eval(scope, values) {
-                Val::Many(each, _) => *each,
-                Val::Mapping(key, _) => *key,
-                _ => Val::Unknown,
-            },
+            Expr::Each(values) => self.each(scope, values),
 
             // what only `demonic` goes by. anywhere else they're what they were before
             Expr::Builtin(class, inner) => match (self.eval(scope, inner), self.demonic(scope)) {
@@ -553,12 +616,58 @@ impl<'w> Linker<'w> {
                     .map(|member| instance(self.eval(scope, member)))
                     .collect(),
             ),
+            // `(start, *start.parents)` is as long as anyone's guess, of what its members agree on
+            Expr::Tuple(members)
+                if self.demonic(scope)
+                    && members.iter().any(|member| matches!(member, Expr::Each(_))) =>
+            {
+                let each = members
+                    .iter()
+                    .map(|member| match member {
+                        Expr::Each(values) => self.each(scope, values),
+                        member => self.eval(scope, member),
+                    })
+                    .collect();
+                Val::Many(Box::new(agreed(each)), Some("tuple".into()))
+            }
             Expr::Tuple(members) if self.demonic(scope) => Val::Members(
                 members
                     .iter()
                     .map(|member| self.eval(scope, member))
                     .collect(),
             ),
+            Expr::Sliced(values) if self.demonic(scope) => match self.eval(scope, values) {
+                Val::Members(members) => Val::Many(Box::new(agreed(members)), Some("tuple".into())),
+                many @ Val::Many(..) => many,
+                Val::ExtInstance(class)
+                    if matches!(
+                        class.as_str(),
+                        "str" | "bytes" | "bytearray" | "list" | "tuple"
+                    ) =>
+                {
+                    Val::ExtInstance(class)
+                }
+                _ => Val::Unknown,
+            },
+            Expr::Demonic(demonic, before) => match self.demonic(scope) {
+                true => self.eval(scope, demonic),
+                false => self.eval(scope, before),
+            },
+            Expr::Annotated(class) => self.annotated(scope, class),
+            Expr::Either(members, before) => match self.demonic(scope) {
+                true => {
+                    let members = members
+                        .iter()
+                        .map(|member| self.eval(scope, member))
+                        .collect();
+                    agreed(members)
+                }
+                false => self.eval(scope, before),
+            },
+            Expr::Any(values) if self.demonic(scope) => {
+                let values = values.iter().map(|value| self.eval(scope, value)).collect();
+                agreed(values)
+            }
             Expr::Nth(values, index) if self.demonic(scope) => match self.eval(scope, values) {
                 Val::Members(mut members) => {
                     let length = members.len() as i64;
@@ -574,7 +683,12 @@ impl<'w> Linker<'w> {
                 Val::Mapping(_, value) => *value,
                 _ => Val::Unknown,
             },
-            Expr::Members(_) | Expr::Nth(..) | Expr::Tuple(_) | Expr::Unknown => Val::Unknown,
+            Expr::Members(_)
+            | Expr::Nth(..)
+            | Expr::Tuple(_)
+            | Expr::Sliced(_)
+            | Expr::Any(_)
+            | Expr::Unknown => Val::Unknown,
         };
 
         self.depth -= 1;
@@ -1781,9 +1895,43 @@ fn agree(a: Val, b: Val) -> Option<Val> {
     }
 }
 
+/// whether an expression reads a name
+fn mentions(expression: &Expr, name: &str) -> bool {
+    match expression {
+        Expr::Name(own) => own == name,
+        Expr::Attr(inner, _)
+        | Expr::Call(inner)
+        | Expr::Many(inner)
+        | Expr::Each(inner)
+        | Expr::Builtin(_, inner)
+        | Expr::Nth(inner, _)
+        | Expr::Sliced(inner)
+        | Expr::Annotated(inner) => mentions(inner, name),
+        Expr::Demonic(demonic, before) => mentions(demonic, name) || mentions(before, name),
+        Expr::Tuple(members) | Expr::Members(members) | Expr::Any(members) => {
+            members.iter().any(|member| mentions(member, name))
+        }
+        Expr::Either(members, before) => {
+            members.iter().any(|member| mentions(member, name)) || mentions(before, name)
+        }
+        Expr::Unknown => false,
+    }
+}
+
+/// what several values are, if they all say the same
+fn agreed(values: Vec<Val>) -> Val {
+    values
+        .into_iter()
+        .map(Some)
+        .reduce(|a, b| agree(a?, b?))
+        .flatten()
+        .unwrap_or(Val::Unknown)
+}
+
 /// a class as the knowledge writes it, with what's in it: `list[str]`, `tuple[str, str]`,
-/// `tuple[str, ...]`
+/// `tuple[str, ...]`, `dict[str, int]`, `Iterator[tuple[str, list[str]]]`
 fn written(class: &str) -> Val {
+    let class = class.trim();
     let Some((outer, inner)) = class
         .strip_suffix(']')
         .and_then(|class| class.split_once('['))
@@ -1791,18 +1939,27 @@ fn written(class: &str) -> Val {
         return Val::ExtInstance(class.into());
     };
 
-    let members: Vec<&str> = inner.split(',').map(str::trim).collect();
+    // the commas between members, not those inside one
+    let mut members = Vec::new();
+    let (mut depth, mut start) = (0, 0);
+    for (at, character) in inner.char_indices() {
+        match character {
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            ',' if depth == 0 => {
+                members.push(inner[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    members.push(inner[start..].trim());
+
     match (outer, &members[..]) {
-        (outer, [each, "..."]) | (outer @ ("list" | "set" | "frozenset"), [each]) => Val::Many(
-            Box::new(Val::ExtInstance((*each).into())),
-            Some(outer.into()),
-        ),
-        ("tuple", members) => Val::Members(
-            members
-                .iter()
-                .map(|member| Val::ExtInstance((*member).into()))
-                .collect(),
-        ),
+        ("tuple", [each, "..."]) => Val::Many(Box::new(written(each)), Some(outer.into())),
+        ("tuple", members) => Val::Members(members.iter().map(|member| written(member)).collect()),
+        (_, [each]) => Val::Many(Box::new(written(each)), Some(outer.into())),
+        ("dict", [key, value]) => Val::Mapping(Box::new(written(key)), Box::new(written(value))),
         (outer, _) => Val::ExtInstance(outer.into()),
     }
 }

@@ -45,6 +45,8 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         statement: TextRange::default(),
         lazy: HashMap::new(),
         source: &source,
+        bases: false,
+        ends: Vec::new(),
     };
 
     if let ast::Mod::Module(tree) = parsed.syntax() {
@@ -54,6 +56,24 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         for statement in lazy.0 {
             walker.lazy_imports(statement);
         }
+        walker.ends = tree
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Stmt::FunctionDef(def)
+                    if def
+                        .returns
+                        .as_deref()
+                        .map(lower)
+                        .as_ref()
+                        .and_then(Expr::last)
+                        .is_some_and(|name| matches!(name, "NoReturn" | "Never")) =>
+                {
+                    Some(def.name.id.to_string())
+                }
+                _ => None,
+            })
+            .collect();
 
         let mut body = Vec::new();
         walker.statements(&tree.body, &mut body);
@@ -193,6 +213,10 @@ struct Walker<'a> {
     /// names the module binds with `lazy import`, and what each imports when it's first used
     lazy: HashMap<String, Import>,
     source: &'a str,
+    /// a class's bases are being walked, where a subscript gives the class its parameters
+    bases: bool,
+    /// the module's functions that never return, as `-> NoReturn` says
+    ends: Vec<String>,
 }
 
 impl Walker<'_> {
@@ -531,6 +555,18 @@ impl Walker<'_> {
                 let rest = Touches::of_statements(&body[index + 1..]);
                 let facts = self.made_sure(&stmt.test, false);
                 self.hold(facts, &rest, self.nesting);
+            } else if let Stmt::If(stmt) = statement
+                && stmt.elif_else_clauses.is_empty()
+                && let Some(Stmt::Expr(last)) = stmt.body.last()
+                && let ast::Expr::Call(call) = last.value.as_ref()
+                && self.ends(&call.func)
+            {
+                // `if not args: _die()`, with `def _die() -> NoReturn`. only `demonic` goes by
+                // it, so it's held as a fleeting fact is, up to whatever undoes it
+                let facts = self.made_sure(&stmt.test, false);
+                let nesting = self.nesting;
+                self.fleeting
+                    .extend(facts.into_iter().map(|fact| (nesting, fact)));
             }
 
             // `paths = sorted(base.glob("*"))`: what the value is, for the rest of the block
@@ -571,6 +607,22 @@ impl Walker<'_> {
                 true => self.facts.push(fact),
                 false => self.fleeting.push((nesting, fact)),
             }
+        }
+    }
+
+    /// whether calling this never returns: `sys.exit()`, or a function of the module's
+    /// annotated `-> NoReturn`
+    fn ends(&self, callee: &ast::Expr) -> bool {
+        match callee {
+            ast::Expr::Name(name) => {
+                matches!(name.id.as_str(), "exit" | "quit")
+                    || self.ends.contains(&name.id.to_string())
+            }
+            ast::Expr::Attribute(attribute) => matches!(
+                (lower(&attribute.value).last(), attribute.attr.id.as_str()),
+                (Some("sys"), "exit") | (Some("os"), "_exit" | "abort")
+            ),
+            _ => false,
         }
     }
 
@@ -853,6 +905,23 @@ impl Walker<'_> {
     /// `xs[i]` read, written or deleted, for `demonic`: an IndexError or a KeyError, unless
     /// the checks around it rule them out, or its class has its own method for it
     fn item(&self, out: &mut Vec<Node>, subscript: &ast::ExprSubscript, method: &str) {
+        // `Generic[T]` and `dict[str, int]` give a class its parameters, which can't fail
+        let class = match subscript.value.as_ref() {
+            ast::Expr::Name(name) => Some(name.id.as_str()),
+            ast::Expr::Attribute(attribute) => Some(attribute.attr.id.as_str()),
+            _ => None,
+        };
+        let typing = class.is_some_and(|class| {
+            FORMS.contains(&class)
+                || matches!(
+                    class,
+                    "dict" | "list" | "tuple" | "set" | "frozenset" | "type"
+                )
+        });
+        if self.bases || typing {
+            return;
+        }
+
         let raises: &[&str] = match method {
             "__setitem__" => &["IndexError"],
             _ => &["IndexError", "KeyError"],
@@ -1096,10 +1165,12 @@ impl Walker<'_> {
 
         let mut bases = Vec::new();
         if let Some(arguments) = &def.arguments {
+            self.bases = true;
             for base in &arguments.args {
                 self.expression(base, out);
                 bases.push(lower(base));
             }
+            self.bases = false;
         }
 
         let index = self.classes.len() as u32;
@@ -2978,6 +3049,9 @@ fn generic(class: &ast::Expr) -> bool {
 fn lower(expression: &ast::Expr) -> Expr {
     match expression {
         ast::Expr::Subscript(subscript) if generic(&subscript.value) => lower(&subscript.value),
+        ast::Expr::Subscript(subscript) if subscript.slice.is_slice_expr() => {
+            Expr::Sliced(Box::new(lower(&subscript.value)))
+        }
         ast::Expr::Subscript(subscript) => {
             Expr::Nth(Box::new(lower(&subscript.value)), index(&subscript.slice))
         }
@@ -2986,10 +3060,42 @@ fn lower(expression: &ast::Expr) -> Expr {
             Box::new(lower(&attribute.value)),
             attribute.attr.id.to_string(),
         ),
+        // `cast(T, x)` is a T, to `demonic`. the others go on as they did
+        ast::Expr::Call(call)
+            if lower(&call.func).last() == Some("cast")
+                && call.arguments.args.len() == 2
+                && call.arguments.keywords.is_empty()
+                && !call.arguments.args.iter().any(ast::Expr::is_starred_expr) =>
+        {
+            Expr::Demonic(
+                Box::new(Expr::Annotated(Box::new(annotation(
+                    &call.arguments.args[0],
+                )))),
+                Box::new(Expr::Call(Box::new(lower(&call.func)))),
+            )
+        }
         ast::Expr::Call(call) => Expr::Call(Box::new(lower(&call.func))),
         ast::Expr::Await(awaited) => lower(&awaited.value),
         ast::Expr::Named(named) => lower(&named.value),
-        ast::Expr::Tuple(tuple) => Expr::Tuple(tuple.elts.iter().map(lower).collect()),
+        // a starred member is each of what it unpacks, so the tuple's length isn't known
+        ast::Expr::Tuple(tuple) => Expr::Tuple(
+            tuple
+                .elts
+                .iter()
+                .map(|member| match member {
+                    ast::Expr::Starred(starred) => Expr::Each(Box::new(lower(&starred.value))),
+                    member => lower(member),
+                })
+                .collect(),
+        ),
+        // `a if test else None`: a None that's used as an `a` is a type checker's to catch
+        ast::Expr::If(ternary) => Expr::Any(
+            [ternary.body.as_ref(), ternary.orelse.as_ref()]
+                .into_iter()
+                .filter(|value| !value.is_none_literal_expr())
+                .map(lower)
+                .collect(),
+        ),
         expression => match builtin(expression) {
             Some(class) => Expr::Builtin(class.into(), Box::new(Expr::Unknown)),
             None => Expr::Unknown,
@@ -3019,6 +3125,17 @@ fn builtin(expression: &ast::Expr) -> Option<&'static str> {
         }
         _ => return None,
     })
+}
+
+/// the members of a union written with `|`, in order
+fn union<'a>(expression: &'a ast::Expr, members: &mut Vec<&'a ast::Expr>) {
+    match expression {
+        ast::Expr::BinOp(binary) if binary.op == Operator::BitOr => {
+            union(&binary.left, members);
+            union(&binary.right, members);
+        }
+        member => members.push(member),
+    }
 }
 
 /// the class an annotation says a value is an instance of
@@ -3052,11 +3169,28 @@ fn annotation(expression: &ast::Expr) -> Expr {
             })
         }
 
-        // X | None
+        // X | None is X. X | Y is X, but to `demonic`, which takes it to be either
         ast::Expr::BinOp(binary) if binary.op == Operator::BitOr => {
-            match (annotation(&binary.left), annotation(&binary.right)) {
-                (Expr::Unknown, right) => right,
-                (left, _) => left,
+            let mut members = Vec::new();
+            union(expression, &mut members);
+            let members: Vec<Expr> = members
+                .into_iter()
+                .map(annotation)
+                .filter(|member| *member != Expr::Unknown)
+                .collect();
+
+            // what the other levels take it to be: the first they make anything of
+            let before = members
+                .iter()
+                .find(|member| {
+                    !matches!(member, Expr::Demonic(_, before) if **before == Expr::Unknown)
+                })
+                .cloned()
+                .unwrap_or(Expr::Unknown);
+
+            match members.len() {
+                0 | 1 => members.into_iter().next().unwrap_or(Expr::Unknown),
+                _ => Expr::Either(members, Box::new(before)),
             }
         }
 
@@ -3079,7 +3213,11 @@ fn annotation(expression: &ast::Expr) -> Expr {
                     each => Some(each),
                 };
                 let many = match each.map(annotation) {
-                    Some(each) if each.unknown() => Expr::Unknown,
+                    // `list[tuple[Path, str]]`, which only `demonic` makes anything of
+                    Some(each) if each.unknown() => Expr::Demonic(
+                        Box::new(Expr::Many(Box::new(each))),
+                        Box::new(Expr::Unknown),
+                    ),
                     None => Expr::Unknown,
                     Some(each) => Expr::Many(Box::new(each)),
                 };
@@ -3095,9 +3233,13 @@ fn annotation(expression: &ast::Expr) -> Expr {
                     if tuple.elts.len() == 2 && tuple.elts[1].is_ellipsis_literal_expr() =>
                 {
                     match annotation(&tuple.elts[0]) {
-                        each if each.unknown() => {
-                            Expr::Builtin("tuple".into(), Box::new(Expr::Unknown))
-                        }
+                        each if each.unknown() => Expr::Builtin(
+                            "tuple".into(),
+                            Box::new(Expr::Demonic(
+                                Box::new(Expr::Many(Box::new(each))),
+                                Box::new(Expr::Unknown),
+                            )),
+                        ),
                         each => Expr::Builtin("tuple".into(), Box::new(Expr::Many(Box::new(each)))),
                     }
                 }
