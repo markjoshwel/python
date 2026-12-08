@@ -173,3 +173,76 @@ fn diagnostics_follow_the_typing_and_hover_tells() {
 
     std::fs::remove_dir_all(Path::new(&project)).unwrap();
 }
+
+#[test]
+fn knowledge_left_out_is_shown_where_it_is() {
+    let project = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "raiseattention-lsp-knowledge-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("pyproject.toml"),
+        "[tool.raiseattention]\nknowledge = [\"raises.pyras\", \"missing/*.pyras\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("raises.pyras"),
+        "app.fetch: OSError\napp.fetch OSError\n",
+    )
+    .unwrap();
+    std::fs::write(project.join("app.py"), "def main():\n    pass\n").unwrap();
+
+    let uri = |name: &str| {
+        let written = project.join(name).display().to_string();
+        let written = written.trim_start_matches(r"\\?\").replace('\\', "/");
+        match written.starts_with('/') {
+            true => format!("file://{written}"),
+            false => format!("file:///{written}"),
+        }
+    };
+
+    let mut editor = Editor::start();
+    editor.send(
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+    );
+    editor.wait_for("1");
+    editor.send(json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
+
+    let opened = json!({"textDocument": {"uri": uri("app.py"), "languageId": "python", "version": 1, "text": "def main():\n    pass\n"}});
+    editor.send(json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": opened}));
+
+    // one notification per file, in no particular order
+    let mut published = std::collections::BTreeMap::new();
+    while published.len() < 2 {
+        let message = editor.wait_for("textDocument/publishDiagnostics");
+        let file = message["params"]["uri"].as_str().unwrap().to_string();
+        published.insert(file, message["params"]["diagnostics"].clone());
+    }
+
+    assert_eq!(
+        published[&uri("raises.pyras")],
+        json!([{
+            "message": "can't read `app.fetch OSError`",
+            "range": {"start": {"line": 1, "character": 0}, "end": {"line": 2, "character": 0}},
+            "severity": 2,
+            "source": "raiseattention",
+        }])
+    );
+    assert_eq!(
+        published[&uri("pyproject.toml")],
+        json!([{
+            "message": "`missing/*.pyras` in knowledge matches no file",
+            "range": {"start": {"line": 1, "character": 0}, "end": {"line": 2, "character": 0}},
+            "severity": 2,
+            "source": "raiseattention",
+        }])
+    );
+
+    editor.send(json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}));
+    editor.wait_for("2");
+    editor.send(json!({"jsonrpc": "2.0", "method": "exit"}));
+    assert!(editor.server.wait().unwrap().success());
+
+    std::fs::remove_dir_all(Path::new(&project)).unwrap();
+}

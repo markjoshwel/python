@@ -206,7 +206,7 @@ const TESTS: &[&str] = &[
 /// how far from the project's own code we'll read installed source
 const MAX_DEPTH: u8 = 6;
 
-/// a line of a .pyras file that was left out, and why
+/// a line of a .pyras file that was left out, or a knowledge glob that matches nothing, and why
 #[derive(Clone, Debug)]
 pub struct Unlearnt {
     pub path: PathBuf,
@@ -218,7 +218,8 @@ pub struct World {
     pub root: PathBuf,
     pub config: Config,
     pub know: Knowledge,
-    /// lines of the installed packages' and the project's .pyras files that were left out
+    /// lines of the installed packages' and the project's .pyras files that were left out,
+    /// and the project's knowledge globs that match nothing
     pub unlearnt: Vec<Unlearnt>,
     pub modules: Vec<Rc<Module>>,
     /// how many of the modules are the project's own. they come first
@@ -242,8 +243,8 @@ impl World {
         open: &HashMap<PathBuf, String>,
         cache: Cache,
     ) -> Result<World, String> {
-        // what's known, later winning: bundled, then a package's `-raises` folder, then its
-        // own raises.pyras, then the project's files, then its configuration
+        // what's known, later winning: bundled, then a package's own raises.pyras, then a
+        // `-raises` folder written for it, then the project's files, then its configuration
         let site = site_packages(root, &config);
         let mut know = Knowledge::bundled();
         let mut unlearnt = Vec::new();
@@ -258,6 +259,7 @@ impl World {
             overrides.push((globs(&entry.paths)?, entry.level));
         }
         let knowledge = globs(&config.knowledge)?;
+        let mut matched = vec![false; config.knowledge.len()];
 
         let mut world = World {
             root: root.into(),
@@ -290,10 +292,29 @@ impl World {
                 paths.push(path.to_path_buf());
             } else if path.is_file() && knowledge.is_match(relative) {
                 known.push(path.to_path_buf());
+                for index in knowledge.matches(relative) {
+                    matched[index] = true;
+                }
             }
         }
         paths.sort();
         known.sort();
+
+        // a glob that matches nothing is knowledge that isn't being read
+        for (pattern, _) in world
+            .config
+            .knowledge
+            .iter()
+            .zip(&matched)
+            .filter(|(_, matched)| !**matched)
+        {
+            let (path, line) = configured_at(root, pattern);
+            world.unlearnt.push(Unlearnt {
+                path,
+                line,
+                message: format!("`{pattern}` in knowledge matches no file"),
+            });
+        }
 
         for path in known {
             learn(&mut world.know, &path, None, &mut world.unlearnt);
@@ -464,6 +485,25 @@ fn module_names(root: &Path, path: &Path) -> (String, Option<String>) {
     }
 }
 
+/// the file the configuration is in, and the line a setting's value is on, or the first
+fn configured_at(root: &Path, value: &str) -> (PathBuf, usize) {
+    let own = root.join("raiseattention.toml");
+    let path = match own.is_file() {
+        true => own,
+        false => root.join("pyproject.toml"),
+    };
+
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let line = text
+        .lines()
+        .position(|line| {
+            line.contains(&format!("\"{value}\"")) || line.contains(&format!("'{value}'"))
+        })
+        .map_or(1, |index| index + 1);
+
+    (path, line)
+}
+
 /// read a .pyras file over what's known, noting the lines left out
 fn learn(know: &mut Knowledge, path: &Path, package: Option<&str>, unlearnt: &mut Vec<Unlearnt>) {
     let left = match std::fs::read_to_string(path) {
@@ -479,11 +519,12 @@ fn learn(know: &mut Knowledge, path: &Path, package: Option<&str>, unlearnt: &mu
 }
 
 /// the .pyras files installed packages bring, in the order they're read, each with the
-/// package it may speak for: every `<package>-raises/*.pyras`, then every
-/// `<package>/raises.pyras`, so a package's own word beats one written for it
+/// package it may speak for: every `<package>/raises.pyras`, then every
+/// `<package>-raises/*.pyras`. one written for a package beats its own, as a `-stubs`
+/// package beats inline types: whoever installed it did so on purpose
 fn installed_knowledge(site: &[PathBuf]) -> Vec<(PathBuf, String)> {
-    let mut written_for = Vec::new();
     let mut own = Vec::new();
+    let mut written_for = Vec::new();
 
     // the standard library's directory is in `site` too, and has no packages' knowledge
     for directory in site.iter().filter(|site| site.ends_with("site-packages")) {
@@ -519,8 +560,8 @@ fn installed_knowledge(site: &[PathBuf]) -> Vec<(PathBuf, String)> {
         }
     }
 
-    written_for.extend(own);
-    written_for
+    own.extend(written_for);
+    own
 }
 
 /// where installed source is: the virtual environment's site-packages, then its python's standard library

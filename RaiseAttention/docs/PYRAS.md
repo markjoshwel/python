@@ -9,10 +9,12 @@ later one replaces an earlier one:
      don't edit it
    - `curated.pyras` is the standard library by hand, read after it
    - `packages/<package>.pyras` is other packages by hand, read with it
-2. a `<package>-raises/` folder of `.pyras` files in site-packages, for a package that
-   ships none of its own. it's what a `-stubs` package is to a type checker
-3. `raises.pyras` in the installed package's own folder, where it'd keep its `py.typed`
-4. the project's own, by globs from its root: `knowledge = ["raises/*.pyras"]`
+2. `raises.pyras` in the installed package's own folder, where it'd keep its `py.typed`
+3. a `<package>-raises/` folder of `.pyras` files in site-packages, written for a package
+   by someone else. it's what a `-stubs` package is to a type checker, and it beats the
+   package's own for the same reason: whoever installed it did so on purpose
+4. the project's own, by globs from its root: `knowledge = ["raises/*.pyras"]`. a glob
+   that matches no file is told
 5. `[tool.raiseattention.raises]` in the configuration, where the key is a name and the
    value is what would follow the colon
 
@@ -32,7 +34,8 @@ is left out, since a package mustn't be able to silence another's exceptions, an
 `duck` line, since a method's name is anyone's
 
 a line that's left out, or can't be read, is told with its file and line, and the rest of
-the file is still read. like an ignore that stops nothing, it fails `check`
+the file is still read. like an ignore that stops nothing, it fails `check`, and the
+language server puts it on that line
 
 ## lines
 

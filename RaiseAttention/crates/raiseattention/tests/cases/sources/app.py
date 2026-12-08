@@ -1,5 +1,6 @@
 """what's known comes from five places, the later winning: what's bundled, a package's
--raises folder, its own raises.pyras, the project's files, and its configuration"""
+own raises.pyras, a -raises folder written for it, the project's files, and its
+configuration"""
 
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ from scanner import peek, scan
 
 
 def fetched() -> bytes:
-    # fetcher's own raises.pyras beats fetcher-raises
+    # fetcher-raises beats fetcher's own raises.pyras, as a -stubs package beats inline types
     return fetch("https://example.org")
 
 

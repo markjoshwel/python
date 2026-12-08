@@ -1,16 +1,17 @@
-app.py:13:12: uncaught fetcher.FetchError from fetch()
+app.py:14:12: uncaught TimeoutError from fetch()
     gets out through fetched()
-app.py:23:5: uncaught scanner.ScanError from scan()
+app.py:24:5: uncaught scanner.ScanError from scan()
     gets out through scanned()
-app.py:28:5: uncaught scanner.ScanError from peek()
+app.py:29:5: uncaught scanner.ScanError from peek()
     gets out through peeked()
-app.py:33:12: uncaught json.JSONDecodeError from json.loads()
+app.py:34:12: uncaught json.JSONDecodeError from json.loads()
     gets out through parsed()
-app.py:38:12: uncaught OSError, UnicodeDecodeError from path.read_text()
+app.py:39:12: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through read()
-installed/Lib/site-packages/fetcher-raises/fetcher.pyras:4:1: can't read `fetcher.open OSError`
-installed/Lib/site-packages/scanner-raises/scanner.pyras:4:1: `read_text` is any object's method, so scanner's knowledge can't speak for it
 installed/Lib/site-packages/fetcher/raises.pyras:5:1: `json.loads` isn't in fetcher, so fetcher's knowledge can't speak for it
 installed/Lib/site-packages/fetcher/raises.pyras:6:1: `json.JSONDecodeError` isn't in fetcher, so fetcher's knowledge can't speak for it
+installed/Lib/site-packages/fetcher-raises/fetcher.pyras:4:1: can't read `fetcher.open OSError`
+installed/Lib/site-packages/scanner-raises/scanner.pyras:4:1: `read_text` is any object's method, so scanner's knowledge can't speak for it
+pyproject.toml:5:1: `missing/*.pyras` in knowledge matches no file
 5 places let exceptions out uncaught
-4 lines of knowledge were left out
+5 lines of knowledge were left out

@@ -395,6 +395,25 @@ impl Project {
             diagnostics.push((module.path.clone(), diagnostic));
         }
 
+        // knowledge left out, on the whole line of the file it's in
+        for unlearnt in &self.world.unlearnt {
+            let line = unlearnt.line.saturating_sub(1) as u32;
+            let diagnostic = Diagnostic {
+                range: Range {
+                    start: Position { line, character: 0 },
+                    end: Position {
+                        line: line + 1,
+                        character: 0,
+                    },
+                },
+                severity: Some(DiagnosticSeverity::WARNING),
+                source: Some("raiseattention".into()),
+                message: unlearnt.message.clone(),
+                ..Diagnostic::default()
+            };
+            diagnostics.push((unlearnt.path.clone(), diagnostic));
+        }
+
         diagnostics
     }
 }
