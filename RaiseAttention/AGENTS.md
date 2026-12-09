@@ -1,7 +1,7 @@
 # working on RaiseAttention
 
 read [docs/MODEL.md](docs/MODEL.md) first. every change is judged against it: does this
-make what's told more worth reading, or less?
+make the output more worth reading, or less?
 
 ## where things are
 
@@ -51,7 +51,7 @@ uv run meadoc check src/standardstubber
 uv run pytest src/standardstubber
 ```
 
-## changing what's told
+## changing what's reported
 
 - add a case to `tests/cases`, or a line to one that's there, before changing the code
 - `RAISEATTENTION_BLESS=1 cargo test` rewrites every `expected.txt`. read the diff before
@@ -99,10 +99,10 @@ commands here run from `RaiseAttention/`, not the repository root
 
 - commit messages start with `raiseattention: `, and tags with `raiseattention-`, like
   `raiseattention-2026.12.9-beta.1`
-- after the prefix, commit messages are all lowercase and terse, subject and body, like
-  the prose here. names keep their case: `AGENTS.md`, `ZeroDivisionError`, `PyPI`. the
-  register, from the owner's own: `grassplain: working python emitter, stricter config,
-  tests and ci`, `meta: relicence from unlicense to 0bsd`
+- after the prefix, commit messages are lowercase and short: `scope: what changed`, with
+  a body only when it's needed. names keep their case: `AGENTS.md`, `ZeroDivisionError`,
+  `PyPI`. for example: `grassplain: working python emitter, stricter config, tests and
+  ci`, `meta: relicence from unlicense to 0bsd`
 - CI is `.github/workflows/raiseattention.yml` at the repository root, since github only
   reads workflows from there
 - libsightseeing and libsoulsearching used to live in `src/`. libsightseeing is its own
@@ -140,23 +140,23 @@ it the same way on linux and run it on windows
 
 ## not done yet
 
-- compiled extension modules that aren't in a `.pyras` file are silent. there's no
+- compiled extension modules that aren't in a `.pyras` file are skipped. there's no
   "possible native exception"
 - functions kept in a dict or list and called from there aren't followed, so they look
-  like roots, which is right by accident. one handed to a parameter, or to a constructor
+  like roots, which is right by accident. one passed to a parameter, or to a constructor
   that keeps it as `self._connect`, is followed where that's called, but only when it's
-  handed over by name. a lambda, what a call returns, a dataclass's field, and an
+  passed by name. a lambda, what a call returns, a dataclass's field, and an
   attribute that's bound anywhere else too, a subclass included, aren't
 - loop and comprehension variables are typed only from an annotation of what's gone
   over: `list[X]`, `Iterator[X]`, `dict[K, V]` or `Mapping[K, V]` and its `items()`,
   `keys()` and `values()`, through `zip()`, `enumerate()` and `sorted()`.
   `list[tuple[A, B]]` is typed only at `demonic`, and a builtin's own methods,
-  `lines.append()` or `", ".join()`, are placed only there. those and call results that
+  `lines.append()` or `", ".join()`, are resolved only there. those and call results that
   aren't typed are most of what `check --unplaced` lists
 - values are followed only inside one function, through assignment, lists, sets, tuples,
   comprehensions and loops. a raise that guards against a bug, a parse of data the
   program wrote itself, or anything that needs an argument followed into a function,
-  appending in a loop, or a module's constants, is told all the same
+  appending in a loop, or a module's constants, is still reported
 - the language server's quick fixes declare and ignore, but don't catch. a handler's body
   is the person's to decide, and a bare `raise` in it lets the exception out again. a
   statement with no line that can end in a comment we'd read, like one whose only line
@@ -164,7 +164,7 @@ it the same way on linux and run it on windows
   line gets no declare fix
 - at `demonic`, `i < len(xs)` isn't enough for `xs[i]`, since nothing says i isn't
   negative, even when it's only ever 0 and `+= 1`. nor is a check of a value followed into
-  a function it's handed to, as `path.relative_to(root)` in a closure over a walk of root
+  a function it's passed to, as `path.relative_to(root)` in a closure over a walk of root
 - only python 3.15's standard library is mined. 3.16 was at alpha 2 when this was written
 - it's on PyPI, with wheels for macos, linux and windows. it isn't on
   crates.io or in zed's extensions

@@ -1,11 +1,11 @@
 # RaiseAttention for zed
 
-starts `raiseattention lsp` for python files. the extension holds no checker of its own,
-so [install the command](../../README.md#installation) first
+starts `raiseattention lsp` for python files. the checker isn't bundled, so
+[install the command](../../README.md#installation) first
 
 ## installing
 
-it isn't in zed's extensions yet, so it goes in as a dev extension:
+it isn't in zed's extension list yet, so install it as a dev extension:
 
 1. open the command palette and run `zed: install dev extension`
 2. pick this directory
@@ -26,7 +26,7 @@ if `raiseattention` isn't on your `PATH`:
 }
 ```
 
-it runs beside whichever python language servers you already have. to choose which run:
+it runs alongside your other python language servers. to choose which ones run:
 
 ```json
 {
@@ -38,5 +38,5 @@ it runs beside whichever python language servers you already have. to choose whi
 }
 ```
 
-what's told, and how much, is set in the project's `pyproject.toml`: see the
-[README](../../README.md#configuration)
+what it reports is set in the project's `pyproject.toml` (see the
+[README](../../README.md#configuration))

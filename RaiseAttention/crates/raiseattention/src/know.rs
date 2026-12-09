@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ir::{Args, Truth};
 
-/// whose fault an exception is, which decides who gets told about it
+/// the kind of an exception, which decides the level it's reported at
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {

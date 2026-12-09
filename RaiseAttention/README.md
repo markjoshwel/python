@@ -1,24 +1,22 @@
 # RaiseAttention
 
 > [!WARNING]
-> this is a first cut of a rewrite, written by Claude Fable 5.2. it's been run on four
-> real projects and has tests, but it isn't battle tested, so issues may arise
+> this is a rewrite in rust, written by Claude Fable 5.2. it has tests and has been run on
+> four real projects, but it's new, so expect some wrong answers
 
 point it at a file or a project, and it tells you where you haven't caught your exceptions
-
-version 2026.12.9
 
 - [usage](#usage)
   - [installation](#installation)
   - [cli](#cli)
   - [zed](#zed)
-- [what does it tell?](#what-does-it-tell)
-- [how much does it tell?](#how-much-does-it-tell)
-- [telling it you know](#telling-it-you-know)
-- [as a gate](#as-a-gate)
+- [example](#example)
+- [levels](#levels)
+- [ignoring findings](#ignoring-findings)
+- [ci](#ci)
 - [configuration](#configuration)
-- [how does it know what raises?](#how-does-it-know-what-raises)
-- [what it can't do](#what-it-cant-do)
+- [knowledge](#knowledge)
+- [limitations](#limitations)
 - [the repository](#the-repository)
 - [licence](#licence)
 
@@ -26,64 +24,81 @@ version 2026.12.9
 
 ### installation
 
-```text
-uv tool install raiseattention
-```
+there are three ways to install it:
 
-```text
-pip install raiseattention
-```
+1. as a tool
 
-in a project, as a dev dependency:
+   ```text
+   uv tool install raiseattention
+   ```
 
-```text
-uv add --dev raiseattention
-```
+2. as a dev dependency of a project
 
-there are wheels for macos, linux and windows. anywhere
-else it builds from source, which needs [rust](https://rustup.rs). from a clone, that's
+   ```text
+   uv add --dev raiseattention
+   ```
 
-```text
-cargo install --path crates/raiseattention
-```
+3. from a clone, which needs [rust](https://rustup.rs)
+
+   ```text
+   cargo install --path crates/raiseattention
+   ```
+
+`pip install raiseattention` works too. there are wheels for macos, linux and windows,
+and anywhere else it builds from source
 
 ### cli
 
 ```text
-raiseattention check                  # the project you're in
-raiseattention check src/app.py       # the project, but only told about one file
-raiseattention check --level strict   # the maybes too
-raiseattention check --level demonic src/payments/  # and whatever it can't show won't raise
-raiseattention check --json           # for programs
-raiseattention check --stats          # and how much of the project it understood
-raiseattention check --unplaced       # and the calls it couldn't place
-raiseattention check --by-root        # grouped by the root they get out of, to see where to catch
-raiseattention raises src/app.py      # what leaves each function, caught further up or not
-raiseattention lsp                    # serve an editor over stdio
+raiseattention check                 # the project you're in
+raiseattention check src/app.py      # only report on one file
+raiseattention check --level strict
+raiseattention raises src/app.py     # what each function can raise, caught or not
+raiseattention lsp                   # for editors
 ```
 
-`check` exits with 0 if nothing gets out, 1 if something does, and 2 if it couldn't look.
-[as a gate](#as-a-gate) has more
+```text
+report uncaught exceptions
+
+Usage: raiseattention check [OPTIONS] [PATHS]...
+
+Arguments:
+  [PATHS]...  files or directories to report on (the whole project is still read) [default: .]
+
+Options:
+      --level <LEVEL>  how much to report, overriding the configuration [possible values: normal, strict, pedantic, demonic]
+      --roots <ROOTS>  which functions count as roots, overriding the configuration [possible values: uncalled, public]
+      --no-external    don't read installed packages' source
+      --json           print json instead of text
+      --stats          print how much of the project was resolved
+      --unplaced       list the calls it couldn't resolve, which it reports nothing for
+      --by-root        group findings by root, which is where a handler would catch them
+  -h, --help           Print help
+```
+
+`check` exits with 0 if there's nothing to report, 1 if there is, and 2 if it couldn't
+run (see [ci](#ci))
 
 ### zed
 
-the extension is in [`editors/zed`](https://github.com/markjoshwel/python/tree/main/RaiseAttention/editors/zed). it starts `raiseattention lsp` for python
-files, so the command has to be installed first
+the extension is in [`editors/zed`](https://github.com/markjoshwel/python/tree/main/RaiseAttention/editors/zed). it only starts `raiseattention lsp`
+for python files, so install the command first
 
 1. in zed, open the command palette and run `zed: install dev extension`
 2. pick the `editors/zed` directory of your clone
 
-findings show up as you type, and hovering a call says what it raises. each finding has
-quick fixes, offered as code actions:
+findings show up as you type, and hovering a call shows what it raises
 
-- **declare** puts what gets out in the raises of the docstring of the function it gets
-  out of, in the format the docstring is already in, or meadow's for one that's new
-- **ignore** writes `# ra: ignore[OSError] why` on its line, or adds to the ignore that's
-  there. anything else in the comment goes after it, since the ignore has to come first
+each finding has two quick fixes:
 
-`why` and a docstring's `when` are for you to fill in. there's no fix that catches it,
-since what a handler does is yours to decide, and one that only raises again catches
-nothing
+- **declare** adds the exception to the `raises` of the docstring of the function it
+  gets out of, in whatever format that docstring already uses
+
+- **ignore** adds `# ra: ignore[OSError] why` to the line, or to the ignore that's
+  already there
+
+`why` and a docstring's `when` are placeholders for you to fill in. there's no quick fix
+that adds a `try`, since what the handler does is up to you
 
 if the command isn't on your `PATH`, tell zed where it is:
 
@@ -97,10 +112,9 @@ if the command isn't on your `PATH`, tell zed where it is:
 }
 ```
 
-any other editor that speaks the language server protocol can run `raiseattention lsp` too,
-quick fixes and all
+other editors with language server support can run `raiseattention lsp` as well
 
-## what does it tell?
+## example
 
 ```python
 import json
@@ -141,32 +155,28 @@ app.py:14:9: uncaught app.ConfigError, raised here
 2 places let exceptions out uncaught
 ```
 
-an exception is told once, where it starts, and only if there's a way for it to get all
-the way out of your code. `json.JSONDecodeError` is caught, so it isn't there. `int()`
-isn't either: whether that one can fail depends on what's in the file, so it waits for
-`--level strict`
+an exception is reported once, on the line it starts from, and only if nothing catches
+it on some path out of your code
 
-[docs/MODEL.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/MODEL.md) is the reasoning behind all of it
+`json.JSONDecodeError` is caught, so it isn't listed. `int()` isn't listed either, since
+whether it fails depends on what's in the file (that's a `--level strict` finding)
 
-## how much does it tell?
+[docs/MODEL.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/MODEL.md) explains how it decides
 
-every exception is one of three kinds, by whose fault it'd be, and `demonic` adds a fourth
-for what it can't see
+## levels
 
-| kind | whose fault | examples | told at |
-| --- | --- | --- | --- |
-| condition | the world's | a file that isn't there, a network that's down, text that isn't json | `normal` |
-| maybe `?` | depends on the data | `int(text)`, `mapping[key]`, `path.relative_to(other)` | `strict` |
-| bug `~` | yours | `TypeError`, `AttributeError`, `AssertionError`, `NotImplementedError` | `pedantic` |
-| unknown `?` | nobody's, yet | a call it can't see into, `xs[i]`, `a / b`, `a, b = pair`, `next(it)` | `demonic` |
+| level | also reports | examples |
+| --- | --- | --- |
+| `normal` | conditions: things outside the program | a missing file, a network that's down, text that isn't json |
+| `strict` | maybes (`?`): depends on the data | `int(text)`, `mapping[key]`, `path.relative_to(other)` |
+| `pedantic` | bugs (`~`): the code is wrong | `TypeError`, `AttributeError`, `AssertionError`, `NotImplementedError` |
+| `demonic` | anything it can't show is safe | a call it can't resolve (`Unknown?`), `xs[i]`, `a / b`, `a, b = pair`, `next(it)` |
 
-`SystemExit`, `KeyboardInterrupt` and the like are never told, since getting out is
-what they're for
+`SystemExit`, `KeyboardInterrupt` and the like are never reported
 
-`demonic` turns the silence around, for code that must never fail. what it can't show
-won't raise, it tells: a call it can't place is `Unknown?`, said with what would let it
-see, and what python does without a call is told unless the check you'd write anyway
-rules it out
+`demonic` is for code that must never fail. a call it can't resolve is reported as
+`Unknown?` with a hint on what would resolve it, and so are operations like indexing and
+division, unless a check rules the error out
 
 ```python
 def mean(amounts) -> float:
@@ -193,95 +203,81 @@ pay.py:9:12: uncaught IndexError? from names[…]
 4 places let exceptions out uncaught
 ```
 
-`amounts: list[str]`, an `if not amounts: return 0.0`, a `try` around the `float()` and
-`names[0].title() if names else ""` make it say nothing
+to clear all four: annotate `amounts: list[str]`, add `if not amounts: return 0.0`, put a
+`try` around the `float()`, and use `names[0].title() if names else ""`
 
-it's for a file or a folder, not a whole project. with a strict type checker it comes
-close to "can't fail", but it isn't a proof: `MemoryError`, `RecursionError`, and a
-`TypeError` from the wrong type are left out. [docs/MODEL.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/MODEL.md#turning-the-silence-around)
-has what it tells, what rules each one out, and what it leaves out
+use it on a file or a folder, not a whole project. it isn't a proof either:
+`MemoryError`, `RecursionError` and a `TypeError` from a wrong type are left out
+([docs/MODEL.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/MODEL.md#demonic) has the full list)
 
-the level is set for the project, for some paths of it, or for a file:
+the level is set for the project or for some paths (see [configuration](#configuration)),
+or for one file with a comment:
 
 ```python
 # ra: strict
 ```
 
-or `# ra: demonic`, which is the way to keep it to the files that need it
+## ignoring findings
 
-## telling it you know
+there are three ways to settle a finding without catching it:
 
-say it in the docstring of the function it gets out of, the last one in
-`gets out through`, in meadow's format, google's, numpy's, sphinx's or epytext's
+1. declare it in the docstring of the function it gets out of, which is the last one in
+   `gets out through`. meadow, google, numpy, sphinx and epytext formats are read
 
-```python
-def main() -> None:
-    """
-    run the thing
+   ```python
+   def main() -> None:
+       """
+       run the thing
 
-    raises:
-        `ConfigError`
-            if the settings can't be read
-    """
-```
+       raises:
+           `ConfigError`
+               if the settings can't be read
+       """
+   ```
 
-what gets out of `app.py itself`, as in the example above, goes in the module's own
-docstring, at the top of the file
+   for `app.py itself`, use the module's docstring at the top of the file
 
-```python
-"""
-print the port the settings say
+2. ignore it on the line it starts from, or on the `def` line of the function it gets
+   out of
 
-raises:
-    `OSError`
-        if the settings can't be read
-"""
-```
+   ```python
+   settings = json.loads(path.read_text())  # ra: ignore[OSError, UnicodeDecodeError]
+   ```
 
-or say it on the line it starts on, or the `def` line of the function it gets out of
+3. ignore it on a `with` line, which covers the whole body of that `with`
 
-```python
-settings = json.loads(path.read_text())  # ra: ignore[OSError, UnicodeDecodeError]
-```
+   ```python
+   with self._connection() as store:  # ra: ignore[sqlite3.Error] an outage is the caller's
+       store.execute(first)
+       store.execute(second)
+   ```
 
-one on a `with` line is for everything in the body of that `with`, so one decision is
-said once
+`# raiseattention: ignore[...]` works too. anything after the brackets is yours, for the
+reason. an ignore without brackets is an error
 
-```python
-with self._connection() as store:  # ra: ignore[sqlite3.Error] an outage is the caller's
-    store.execute(first)
-    store.execute(second)
-```
+an ignore or a `raises` entry that no longer matches anything fails the check, so they
+don't pile up (except on a line with a call it couldn't resolve, where it can't be sure)
 
-`# raiseattention: ignore[...]` works too, and anything after the brackets is yours, for
-saying why. an ignore without brackets is told off instead of obeyed
+exceptions that a framework catches for you are already known: `fastapi.HTTPException`,
+`click.ClickException`, `django.Http404` and so on, and anything passed to
+`@app.exception_handler(...)`
 
-an ignore that stops nothing is told off too, and so is a class in a docstring's raises
-that can't get out of what it's the docstring of, so they don't pile up. where it can't see everything,
-like a line with a call it couldn't place, it keeps quiet
+## ci
 
-what a framework catches for you is known: `fastapi.HTTPException`, `click.ClickException`,
-`django.Http404` and friends, and anything given to `@app.exception_handler(...)`
-
-## as a gate
-
-`check` is meant to fail a build, or to be what a coding agent has to pass before it
-calls work done. it says the same on every run and every platform
+`check` gives the same output on every run and every platform, so it can fail a build, or
+be the check a coding agent has to pass before it calls work done
 
 | exit | means |
 | --- | --- |
-| 0 | nothing gets out, and every ignore and docstring raises still stops something |
-| 1 | something gets out, an ignore or a docstring raises needs fixing, or some knowledge couldn't be used |
-| 2 | it couldn't look: a path that isn't there, or configuration it can't read |
-
-in CI:
+| 0 | nothing to report, and no stale ignores or `raises` entries |
+| 1 | a finding, a stale ignore or `raises` entry, or a `.pyras` line it couldn't use |
+| 2 | it couldn't run: a path that isn't there, or configuration it can't read |
 
 ```yaml
 - run: raiseattention check
 ```
 
-code that must never fail can be held to `demonic` on its own, while the rest stays as
-it is
+you can hold some paths to `demonic` and leave the rest as it is:
 
 ```toml
 [[tool.raiseattention.overrides]]
@@ -289,27 +285,24 @@ paths = ["src/app/payments/**"]
 level = "demonic"
 ```
 
-a `demonic` finding is fixed like any other: annotate what it can't place, add the check,
-catch it, or ignore it with a reason. `# ra: ignore[Unknown] why` ignores what it can't see
+`--unplaced` lists the calls it couldn't resolve, and `--by-root` groups the findings by
+the root they get out of. neither changes the exit code. `--json` always has both
+`findings` and `roots`
 
-`--unplaced` lists what it isn't looking at, and `--by-root` groups the same findings by
-the root they get out of, most first. neither changes the exit code. `--json` always has
-both groupings: `findings`, and `roots` with each one's indices into it
-
-what to tell a coding agent:
+for a coding agent, something like:
 
 ```text
 run `raiseattention check` and make it pass before you call the work done. for each
-exception it says gets out:
+exception it reports:
 - catch it where something can be done about it, or fix the code so it can't happen
 - if letting it out is part of the function's contract, put it in the docstring's raises
 - only if neither fits, `# ra: ignore[TheClass] why`, with the reason after the brackets
-an ignore or a raises entry that no longer stops anything fails the check too. remove it
+a stale ignore or raises entry fails the check too. remove it
 ```
 
 ## configuration
 
-in `pyproject.toml` under `[tool.raiseattention]`, or in a `raiseattention.toml` of its own
+in `pyproject.toml` under `[tool.raiseattention]`, or in its own `raiseattention.toml`
 
 ```toml
 [tool.raiseattention]
@@ -331,49 +324,58 @@ level = "strict"
 "vendor.fetch" = "vendor.FetchError, TimeoutError"
 ```
 
-`--level`, `--roots` and `--no-external` on the command line go over it
+`--level`, `--roots` and `--no-external` on the command line override it
 
-dev and deploy scripts are usually the first thing to `exclude`. each is a program of its
-own that's meant to stop with a traceback, and every one of them is a root
+dev and deploy scripts are usually the first thing to `exclude`, since each one is its
+own program that's fine to stop with a traceback
 
-## how does it know what raises?
+## knowledge
 
-- **your code**: it's read, raise by raise and call by call
-- **the standard library**: from python 3.15's own documentation, every sentence of which
-  that says something's raised was mined into
+what it knows about what raises comes from:
+
+- **your code**, which it reads
+
+- **the standard library**, from python 3.15's documentation. every sentence that says
+  something is raised was mined into
   [`stdlib-3.15.pyras`](https://github.com/markjoshwel/python/blob/main/RaiseAttention/crates/raiseattention/knowledge/stdlib-3.15.pyras) by
   [standardstubber](https://github.com/markjoshwel/python/tree/main/RaiseAttention/src/standardstubber)
-- **what the documentation gets wrong or doesn't say**: by hand, in
+
+- **corrections to that**, written by hand in
   [`curated.pyras`](https://github.com/markjoshwel/python/blob/main/RaiseAttention/crates/raiseattention/knowledge/curated.pyras)
-- **installed packages**: their source is read like yours, from your virtual environment.
-  what they raise deep inside counts as a maybe at most, since it's rarely about you.
-  some are known better, by hand, in [`packages/`](https://github.com/markjoshwel/python/tree/main/RaiseAttention/crates/raiseattention/knowledge/packages)
-- **what a package says of itself**: a `raises.pyras` in its folder, or a
-  `<package>-raises/` folder beside it, as `py.typed` and `-stubs` packages are to a type
-  checker
-- **anything else**: you say, in your own `.pyras` files by `knowledge = [...]`, or under
+
+- **installed packages**, whose source it reads from your virtual environment. what they
+  raise deep inside is a maybe at most. some have hand-written files in
+  [`packages/`](https://github.com/markjoshwel/python/tree/main/RaiseAttention/crates/raiseattention/knowledge/packages)
+
+- **a package's own file**: a `raises.pyras` in its folder, or a `<package>-raises/`
+  folder beside it (like `py.typed` and `-stubs` packages for a type checker)
+
+- **you**, in your own `.pyras` files via `knowledge = [...]`, or under
   `[tool.raiseattention.raises]`
 
-[docs/PYRAS.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/PYRAS.md) is the format of the `.pyras` files
+[docs/PYRAS.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/PYRAS.md) is the file format
 
-## what it can't do
+## limitations
 
 - it isn't a type checker. it follows imports, annotations, type aliases, `x = Class()`,
   `self`, return types, properties, overrides and protocols, and guesses by method name
-  where that's safe. what it can't place, it says nothing about, but at `demonic`, where
-  that's what it tells. `--stats` shows how much that is, and `--unplaced` which calls
-- compiled extension modules that aren't in a `.pyras` file are silent
-- a function kept in a dict or a list and called from there looks like nothing calls it.
-  one handed to a function, or to a class that keeps it on the instance, is followed to
-  where it's called only when it's handed over by name
-- there's no cache on disk. it's fast enough to not want one
+  where that's safe. a call it can't resolve is skipped (except at `demonic`). `--stats`
+  shows how many, and `--unplaced` which ones
+
+- compiled extension modules that aren't in a `.pyras` file are skipped
+
+- a function kept in a dict or a list and called from there looks uncalled. one passed to
+  a function, or to a class that keeps it on the instance, is only followed when it's
+  passed by name
+
+- there's no cache on disk. it's fast enough without one
 
 ## the repository
 
 ```text
 crates/raiseattention/    the checker, in rust
   knowledge/              what the standard library and some packages raise
-  tests/cases/            small projects, each with the output it should give
+  tests/cases/            small projects, each with its expected output
 editors/zed/              the zed extension
 docs/                     the model, and the .pyras format
 src/standardstubber/      mines the standard library's documentation, in python
