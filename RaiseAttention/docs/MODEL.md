@@ -50,6 +50,10 @@ what a call is given can rule an exception out, or in
   so is any function given only constants, not a method of some object, when what it
   raises is a `ValueError` that could have been anyone's: `randint(1, 10)`
 - `int(sys.argv[1])` is given text from outside, so it's a condition at any level
+- `b64encode(data).rstrip(b"=").decode("ascii")` decodes nothing but ASCII, so it can't
+  raise `UnicodeDecodeError`. nor can what base64's and binascii's other encoders give,
+  stripped, sliced, or with only ASCII put in by `replace()`, decoded as utf-8, ascii or
+  latin-1. one given `altchars`, `sep` or `alphabet` may give anything
 
 and so can a check right around it, of the same names
 
@@ -193,7 +197,7 @@ around: what it can't show won't raise, it tells
 | `xs.pop()`, `xs.remove(x)`, `xs.index(x)`, `d.pop(k)`, `d.popitem()`, `s.remove(x)` | `IndexError`, `ValueError`, `KeyError` | `if xs`, `while xs`, `x in xs`, a default |
 | `next(it)` | `StopIteration` | a default |
 | `int(text)`, `float(text)` | `ValueError` | a literal, a number, and for `int()`, `text.isdecimal()` |
-| `text.encode()`, `data.decode()` | `UnicodeEncodeError`, `UnicodeDecodeError` | an `errors=` |
+| `text.encode()`, `data.decode()` | `UnicodeEncodeError`, `UnicodeDecodeError` | an `errors=`, and for `decode()`, what an encoder of ASCII made |
 | `assert` | `AssertionError` | nothing: it's there to fail |
 | `str(x)`, `repr(x)`, `f"{x}"`, `print(x)`, `len(x)`, `a + b`, `for x in xs`, `xs[i]` on a class of the project's | what its own `__str__`, `__len__`, `__add__`, `__iter__` or `__getitem__` raises | what rules out a call |
 

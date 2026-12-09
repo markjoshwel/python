@@ -1474,6 +1474,7 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
 
                 let mut args = arguments(&call.arguments);
                 args.checked = checked_call(call, &self.walker.facts);
+                args.ascii = ascii_encoder(call);
                 if !self.walker.external {
                     args.guarded = guarded_call(call, &self.walker.known());
                     self.dunders(call);
@@ -3408,7 +3409,106 @@ fn arguments(arguments: &ast::Arguments) -> Args {
                 .keywords
                 .iter()
                 .all(|keyword| keyword.arg.is_some() && constant(&keyword.value)),
+        ascii: None,
     }
+}
+
+/// what made the bytes a `.decode()` is of, when that's all they are and the codec reads
+/// ASCII as itself: the encoder in `b64encode(data).rstrip(b"=")[:8].decode("ascii")`, given
+/// nothing that changes its alphabet. stripping and slicing keep a part of what was there,
+/// and a replace puts in only what it's given
+fn ascii_encoder(call: &ast::ExprCall) -> Option<Expr> {
+    const CODECS: &[&str] = &[
+        "ascii",
+        "us_ascii",
+        "utf_8",
+        "utf8",
+        "u8",
+        "utf",
+        "latin_1",
+        "latin1",
+        "latin",
+        "l1",
+        "iso_8859_1",
+        "iso8859_1",
+    ];
+    let plain = |arguments: &ast::Arguments, most: usize, keywords: &[&str]| {
+        arguments.args.len() <= most
+            && !arguments.args.iter().any(ast::Expr::is_starred_expr)
+            && arguments.keywords.iter().all(|keyword| {
+                keyword
+                    .arg
+                    .as_ref()
+                    .is_some_and(|name| keywords.contains(&name.as_str()))
+            })
+    };
+    let ascii = |expression: &ast::Expr| matches!(expression, ast::Expr::BytesLiteral(bytes) if bytes.value.bytes().all(|byte| byte.is_ascii()));
+
+    let ast::Expr::Attribute(decode) = call.func.as_ref() else {
+        return None;
+    };
+    if decode.attr.id.as_str() != "decode" || !plain(&call.arguments, 2, &["encoding", "errors"]) {
+        return None;
+    }
+    let codec = call.arguments.args.first().or_else(|| {
+        call.arguments
+            .keywords
+            .iter()
+            .find(|keyword| {
+                keyword
+                    .arg
+                    .as_ref()
+                    .is_some_and(|name| name.as_str() == "encoding")
+            })
+            .map(|keyword| &keyword.value)
+    });
+    match codec {
+        None => {}
+        Some(ast::Expr::StringLiteral(name)) => {
+            let name = name.value.to_str().to_lowercase().replace(['-', ' '], "_");
+            if !CODECS.contains(&name.as_str()) {
+                return None;
+            }
+        }
+        Some(_) => return None,
+    }
+
+    let mut value = decode.value.as_ref();
+    loop {
+        value = match value {
+            ast::Expr::Subscript(subscript) if subscript.slice.is_slice_expr() => &subscript.value,
+            ast::Expr::Call(inner) => match inner.func.as_ref() {
+                ast::Expr::Attribute(method)
+                    if matches!(method.attr.id.as_str(), "strip" | "lstrip" | "rstrip")
+                        && plain(&inner.arguments, 1, &[]) =>
+                {
+                    &method.value
+                }
+                ast::Expr::Attribute(method)
+                    if method.attr.id.as_str() == "replace"
+                        && plain(&inner.arguments, 3, &["count"])
+                        && inner.arguments.args.get(1).is_some_and(ascii) =>
+                {
+                    &method.value
+                }
+                _ => break,
+            },
+            _ => return None,
+        };
+    }
+
+    let ast::Expr::Call(encoder) = value else {
+        return None;
+    };
+    let callee = lower(&encoder.func);
+    // b85encode and z85encode take pad second, where the others take their alphabet
+    let most = match callee.last() {
+        Some("b85encode" | "z85encode") => 2,
+        _ => 1,
+    };
+    // and none of `altchars`, `sep` or `alphabet`, which can be anything
+    let keywords = ["padded", "wrapcol", "pad", "foldspaces", "adobe", "newline"];
+    plain(&encoder.arguments, most, &keywords).then_some(callee)
 }
 
 /// a constant written out in the source

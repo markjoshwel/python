@@ -225,6 +225,23 @@ const PLAIN: &[&str] = &[
 /// buffers in memory, which don't fail the way a file does
 const MEMORY: &[&str] = &["io.BytesIO", "io.StringIO", "_io.BytesIO", "_io.StringIO"];
 
+/// encoders whose output is all ASCII, when they're given nothing that changes their alphabet
+const ASCII: &[&str] = &[
+    "base64.b64encode",
+    "base64.urlsafe_b64encode",
+    "base64.standard_b64encode",
+    "base64.b32encode",
+    "base64.b32hexencode",
+    "base64.b16encode",
+    "base64.b85encode",
+    "base64.a85encode",
+    "base64.z85encode",
+    "base64.encodebytes",
+    "binascii.hexlify",
+    "binascii.b2a_hex",
+    "binascii.b2a_base64",
+];
+
 /// the most first-party methods a bare method name may stand for
 const MAX_DUCKS: usize = 8;
 
@@ -1957,6 +1974,13 @@ impl<'w> Linker<'w> {
         });
         args.python = Some(self.world.config.python.unwrap_or(OLDEST_PYTHON));
         args.newest = self.world.config.newest;
+        // `b64encode(data).decode()` decodes nothing but ASCII
+        if let Some(encoder) = &args.ascii
+            && let Some(name) = self.named(scope, encoder)
+            && ASCII.contains(&name.as_str())
+        {
+            args.checked.push("UnicodeDecodeError".into());
+        }
         let args = &args;
 
         let own = self.own(scope);
@@ -2320,6 +2344,22 @@ impl<'w> Linker<'w> {
     ///
     /// that's its module and qualified name, or its top-level package and qualified name,
     /// since `pathlib.Path` lives in `pathlib._local` and nobody calls it that
+    /// the dotted name of something installed an expression is: `base64.b64encode`, whether
+    /// its source was read or not
+    fn named(&mut self, scope: FnRef, expression: &Expr) -> Option<String> {
+        match self.eval(scope, expression) {
+            Val::Ext(name) => Some(name),
+            Val::Func(function) => {
+                let module = self.module(function.module);
+                let qualname = &module.funcs[function.index as usize].qualname;
+                module
+                    .external
+                    .then(|| format!("{}.{qualname}", module.name))
+            }
+            _ => None,
+        }
+    }
+
     fn known_as(&self, function: FnRef) -> Option<String> {
         let module = self.module(function.module);
         if !module.external {

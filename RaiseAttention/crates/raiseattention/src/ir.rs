@@ -168,6 +168,10 @@ pub struct Args {
     pub guarded: Vec<String>,
     /// there are arguments, and every one, keywords too, is a literal or an ALL_CAPS constant
     pub constants: bool,
+    /// a `.decode()` that reads ASCII as itself, of bytes only this callee made and nothing
+    /// since has made anything but ASCII of: `b64encode(data).rstrip(b"=").decode("ascii")`.
+    /// linking says whether the callee is an encoder that only ever gives ASCII
+    pub ascii: Option<Expr>,
 }
 
 /// which parameter an argument is for
