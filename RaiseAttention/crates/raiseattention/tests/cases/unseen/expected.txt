@@ -8,7 +8,7 @@ unseen.py:26:19: uncaught Unknown? from vendor.fetch()
     can't tell what vendor.fetch raises: say it in a .pyras file
     gets out through installed()
 unseen.py:34:12: uncaught Unknown? from func()
-    func is a function passed in to handed(), so it could raise anything: catch Exception round the call
+    func is a function passed in to handed(), so it could raise anything: catch Exception round the call, or type it as a protocol that says what it raises
     gets out through handed()
 unseen.py:49:10: uncaught Unknown? from with lock
     can't tell what lock is: annotate it

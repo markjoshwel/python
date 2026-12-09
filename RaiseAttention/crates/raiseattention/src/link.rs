@@ -1007,6 +1007,41 @@ impl<'w> Linker<'w> {
         targets
     }
 
+    /// whether a class is a protocol: what's typed as one may be anything that fits
+    fn protocol(&self, class: ClassRef) -> bool {
+        self.module(class.module).classes[class.index as usize]
+            .bases
+            .iter()
+            .any(|base| base.last() == Some("Protocol"))
+    }
+
+    /// the protocol a method is one of, if it's one
+    pub fn asked(&self, method: FnRef) -> Option<ClassRef> {
+        let index = self.module(method.module).funcs[method.index as usize].class?;
+        let class = ClassRef {
+            module: method.module,
+            index,
+        };
+        self.protocol(class).then_some(class)
+    }
+
+    /// what a protocol's method says in its docstring that whatever fits it may raise. a
+    /// caller has to mind that much, whatever the project's own classes that fit do
+    fn contract(&mut self, method: FnRef) -> Vec<(String, Kind)> {
+        if self.asked(method).is_none() {
+            return Vec::new();
+        }
+
+        let declared = self.module(method.module).funcs[method.index as usize]
+            .declared
+            .clone();
+        declared
+            .into_iter()
+            .filter_map(|name| self.class_name(method, &Expr::Name(name)))
+            .map(|class| (class, Kind::Condition))
+            .collect()
+    }
+
     /// the project's classes that fit a protocol: they have all of its methods
     fn implementers(&mut self, protocol: ClassRef) -> Vec<ClassRef> {
         if let Some(known) = self.implementers.get(&protocol) {
@@ -1018,16 +1053,11 @@ impl<'w> Linker<'w> {
         let methods: Vec<&String> = class
             .methods
             .keys()
-            .filter(|name| !name.starts_with("__"))
+            .filter(|name| !name.starts_with("__") || *name == "__call__")
             .collect();
 
         let mut implementers = Vec::new();
-        if class
-            .bases
-            .iter()
-            .any(|base| base.last() == Some("Protocol"))
-            && !methods.is_empty()
-        {
+        if self.protocol(protocol) && !methods.is_empty() {
             for module in 0..self.world.own as u32 {
                 for index in 0..self.module(module).classes.len() as u32 {
                     let candidate = ClassRef { module, index };
@@ -1968,6 +1998,7 @@ impl<'w> Linker<'w> {
                                 targets.extend(self.overrides(implementer, method, name));
                             }
                         }
+                        raises = self.contract(function);
                     }
                     _ => targets.push(function),
                 },
@@ -1989,6 +2020,18 @@ impl<'w> Linker<'w> {
             Val::Instance(class) => {
                 if let Found::Method(function) = self.find(class, "__call__") {
                     targets.push(function);
+                    raises = self.contract(function);
+
+                    // a protocol that's called is whichever class fits, or a function the
+                    // project hands in under it
+                    if self.asked(function).is_some() {
+                        for implementer in self.implementers(class) {
+                            if let Found::Method(method) = self.find(implementer, "__call__") {
+                                targets.extend(self.overrides(implementer, method, "__call__"));
+                            }
+                        }
+                        targets.extend(self.handed_to(scope, callee));
+                    }
                 }
             }
 
@@ -2045,9 +2088,17 @@ impl<'w> Linker<'w> {
                 };
                 match self.find(class, method) {
                     Found::Ext(base) if !self.seen(&base) => Some(say(&base)),
+                    Found::Method(function) => self.unsaid(function),
                     _ => None,
                 }
             }
+            // a method called on what's typed as a protocol
+            Val::Func(function) => match callee {
+                Expr::Attr(base, _) if matches!(self.eval(scope, base), Val::Instance(_)) => {
+                    self.unsaid(function)
+                }
+                _ => None,
+            },
             Val::Ext(name) | Val::ExtInstance(name) if !self.seen(&name) => Some(say(&name)),
             Val::Unknown => Some(match callee {
                 Expr::Attr(base, method) => match (base.as_ref(), self.eval(scope, base)) {
@@ -2316,11 +2367,27 @@ impl<'w> Linker<'w> {
     }
 }
 
+impl Linker<'_> {
+    /// the hint for a call of a protocol's method that doesn't say what it raises: code
+    /// outside the project may fit the protocol too, and raise anything
+    fn unsaid(&self, method: FnRef) -> Option<String> {
+        self.asked(method)?;
+
+        let function = &self.module(method.module).funcs[method.index as usize];
+        (!function.stated).then(|| {
+            format!(
+                "can't tell what {} raises: say it in its docstring, or say `raises: nothing`",
+                function.qualname
+            )
+        })
+    }
+}
+
 /// the hint for a call of what a function or class was given: nothing in the project
 /// says what its callers outside it pass
 fn passed(what: &str, to: &str) -> String {
     format!(
-        "{what} is a function passed in to {to}(), so it could raise anything: catch Exception round the call"
+        "{what} is a function passed in to {to}(), so it could raise anything: catch Exception round the call, or type it as a protocol that says what it raises"
     )
 }
 

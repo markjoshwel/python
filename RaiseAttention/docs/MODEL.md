@@ -126,6 +126,12 @@ on the way up, an exception stops at
 - `# ra: ignore[X]` where it starts, or on the root's `def` line
 - the allow list: what frameworks catch for you, and what the configuration adds
 
+a `Protocol` is the one place a type says what's raised. a call through something typed
+as one raises what the protocol's own method declares in its docstring, told where the
+call is, along with whatever the project's classes that fit it raise. a protocol that's
+only a `__call__` is fit by a function the project passes in under it too. so a
+`Callable` that says nothing can be swapped for a protocol that does
+
 ## what a finding is
 
 one finding per **origin**: a `raise`, or a call out of your code. it's put where it
@@ -171,6 +177,9 @@ around: what it can't show won't raise, it tells
   passed in could raise anything, so calling one is told too, as is one a class is made
   with and keeps. `except Exception` catches
   `Unknown`, and `# ra: ignore[Unknown]` ignores it
+- a call through a protocol whose method has no raises section is `Unknown?` too, since
+  code outside the project may fit it. a section is taken at its word, and
+  `raises: nothing` is one
 - what python does without a call is told, unless the check you'd write anyway rules it
   out. an `if`, a `while`, a ternary, an `and`, or an early `return`, `raise` or call of a
   `-> NoReturn` function all count, up to whatever undoes them

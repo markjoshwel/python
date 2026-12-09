@@ -301,6 +301,8 @@ pub struct Func {
     pub returns: Option<Expr>,
     /// exceptions the docstring's raises section declares
     pub declared: Vec<String>,
+    /// whether the docstring has a raises section at all, if only `raises: nothing`
+    pub stated: bool,
     /// what it checks of its only parameter, if its whole body is `return` of isinstance
     /// checks of it, joined by `and`, `or` and `not`
     pub check: Option<Check>,

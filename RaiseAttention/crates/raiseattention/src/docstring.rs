@@ -40,6 +40,18 @@ pub fn declared(docstring: &str) -> Vec<String> {
     classes
 }
 
+/// whether a docstring has anything to say of what's raised, if only `raises: nothing`
+pub fn states(docstring: &str) -> bool {
+    docstring.lines().any(|line| {
+        let text = line.trim().to_lowercase();
+        text.starts_with(":raises ")
+            || text.starts_with(":raise ")
+            || text
+                .strip_prefix("raises")
+                .is_some_and(|after| after.is_empty() || after.starts_with(':'))
+    })
+}
+
 /// the declarations under a raises header
 fn section(lines: &[&str], header: usize, classes: &mut Vec<String>) {
     let mut numpy = false;

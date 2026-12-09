@@ -326,6 +326,11 @@ pub fn analyse(world: &mut World) -> Analysis {
     }
 
     for function in roots.difference(&blind) {
+        // a protocol's method raises nothing itself: what it declares is for what fits it
+        if linker.asked(*function).is_some() {
+            continue;
+        }
+
         let definition = &world.modules[function.module as usize].funcs[function.index as usize];
         let dead: Vec<&str> = definition
             .declared

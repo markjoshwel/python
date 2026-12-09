@@ -1,0 +1,17 @@
+protocols.py:60:9: uncaught KeyError, raised here
+    gets out through Disk.get() ← stored() ← main()
+protocols.py:63:9: uncaught OSError, raised here
+    gets out through Disk.put() ← stored() ← main()
+protocols.py:67:5: uncaught KeyError, raised here
+    gets out through bad() ← declared() ← main()
+protocols.py:72:12: uncaught ValueError from job()
+    gets out through declared() ← main()
+protocols.py:88:12: uncaught Unknown? from job()
+    can't tell what Quiet.__call__ raises: say it in its docstring, or say `raises: nothing`
+    gets out through quiet()
+protocols.py:93:11: uncaught OSError from store.put()
+    gets out through stored() ← main()
+protocols.py:94:18: uncaught Unknown? from store.get()
+    can't tell what Store.get raises: say it in its docstring, or say `raises: nothing`
+    gets out through stored() ← main()
+7 places let exceptions out uncaught

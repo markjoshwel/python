@@ -182,6 +182,7 @@ fn func(
         manages: false,
         returns: None,
         declared: Vec::new(),
+        stated: false,
         check: None,
         params: Vec::new(),
         positional: 0,
@@ -1109,6 +1110,7 @@ impl Walker<'_> {
             && let ast::Expr::StringLiteral(string) = first.value.as_ref()
         {
             function.declared = docstring::declared(string.value.to_str());
+            function.stated = docstring::states(string.value.to_str());
             body = &body[1..];
         }
 
