@@ -55,6 +55,11 @@ what a call is given can rule an exception out, or in
   stripped, sliced, or with only ASCII put in by `replace()`, decoded as utf-8, ascii or
   latin-1. one given `altchars`, `sep` or `alphabet` may give anything
 
+but what it's given isn't always all of it. `path.with_name(path.name + ".partial")` is
+given a fine name, and still raises for `Path("/")` or `Path(".")`, which have none, as
+`with_stem()` and `with_suffix()` do. where path came from is the caller's business, so
+it's a maybe
+
 and so can a check right around it, of the same names
 
 - `a.relative_to(b)` inside `if a.is_relative_to(b):`, or after
