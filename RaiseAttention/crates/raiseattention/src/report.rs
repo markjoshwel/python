@@ -47,6 +47,15 @@ pub fn marked(escaped: &Escaped) -> String {
     format!("{}{mark}", escaped.class)
 }
 
+/// a function as a line that already starts with its file names it: the module's own
+/// body is `<module>`, as a traceback has it
+fn listed(world: &World, function: FnRef) -> String {
+    match function.index {
+        0 => "<module>".into(),
+        _ => named(world, function),
+    }
+}
+
 /// a function as a message names it
 pub fn named(world: &World, function: FnRef) -> String {
     let module = &world.modules[function.module as usize];
@@ -202,13 +211,13 @@ pub fn by_root(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) 
         let _ = match root.findings.len() {
             1 => writeln!(
                 out,
-                "{path}:{line}:1: {} lets 1 place out",
-                named(world, root.function)
+                "{path}:{line}:1: {}: 1 uncaught exception",
+                listed(world, root.function)
             ),
             places => writeln!(
                 out,
-                "{path}:{line}:1: {} lets {places} places out",
-                named(world, root.function)
+                "{path}:{line}:1: {}: {places} uncaught exceptions",
+                listed(world, root.function)
             ),
         };
 
@@ -521,7 +530,7 @@ pub fn raises(world: &World, analysis: &Analysis, wanted: &dyn Fn(&Path) -> bool
             out,
             "{}:{line}: {}: {}",
             relative(world, module),
-            named(world, *function),
+            listed(world, *function),
             classes.join(", ")
         );
     }

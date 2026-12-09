@@ -1,19 +1,19 @@
-grouped.py:16:1: serve() lets 3 places out
+grouped.py:16:1: serve(): 3 uncaught exceptions
     OSError from 2 places
     UnicodeDecodeError from 2 places
     json.JSONDecodeError from 1 place
     grouped.py:9:17: uncaught json.JSONDecodeError from json.loads()
     grouped.py:9:45: uncaught OSError, UnicodeDecodeError from Path().read_text()
     grouped.py:13:30: uncaught OSError, UnicodeDecodeError from Path().read_text()
-grouped.py:21:1: show() lets 2 places out
+grouped.py:21:1: show(): 2 uncaught exceptions
     OSError from 2 places
     UnicodeDecodeError from 1 place
     grouped.py:9:45: uncaught OSError from Path().read_text()
     grouped.py:13:30: uncaught OSError, UnicodeDecodeError from Path().read_text()
-grouped.py:1:1: grouped.py lets 1 place out
+grouped.py:1:1: <module>: 1 uncaught exception
     OSError from 1 place
     grouped.py:33:17: uncaught OSError from Path().write_text()
-grouped.py:29:1: ping() lets 1 place out
+grouped.py:29:1: ping(): 1 uncaught exception
     OSError from 1 place
     UnicodeDecodeError from 1 place
     grouped.py:13:30: uncaught OSError, UnicodeDecodeError from Path().read_text()
