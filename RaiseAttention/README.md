@@ -8,15 +8,15 @@ point it at a file or a project, and it tells you where you haven't caught your 
 
 - [usage](#usage)
   - [installation](#installation)
-  - [cli](#cli)
-  - [zed](#zed)
-- [example](#example)
-- [levels](#levels)
-- [ignoring findings](#ignoring-findings)
-- [ci](#ci)
+  - [on the command line](#on-the-command-line)
+  - [in zed](#in-zed)
+- [what it reports](#what-it-reports)
+- [how much it reports](#how-much-it-reports)
+- [declaring or ignoring a finding](#declaring-or-ignoring-a-finding)
+- [using it within ci](#using-it-within-ci)
 - [configuration](#configuration)
-- [knowledge](#knowledge)
-- [limitations](#limitations)
+- [how does it know what raises?](#how-does-it-know-what-raises)
+- [what it can't do](#what-it-cant-do)
 - [the repository](#the-repository)
 - [licence](#licence)
 
@@ -47,7 +47,7 @@ there are three ways to install it:
 `pip install raiseattention` works too. there are wheels for macos, linux and windows,
 and anywhere else it builds from source
 
-### cli
+### on the command line
 
 ```text
 raiseattention check                 # the project you're in
@@ -77,9 +77,9 @@ Options:
 ```
 
 `check` exits with 0 if there's nothing to report, 1 if there is, and 2 if it couldn't
-run (see [ci](#ci))
+run (see [using it within ci](#using-it-within-ci))
 
-### zed
+### in zed
 
 the extension is in [`editors/zed`](https://github.com/markjoshwel/python/tree/main/RaiseAttention/editors/zed). it only starts `raiseattention lsp`
 for python files, so install the command first
@@ -114,7 +114,7 @@ if the command isn't on your `PATH`, tell zed where it is:
 
 other editors with language server support can run `raiseattention lsp` as well
 
-## example
+## what it reports
 
 ```python
 import json
@@ -163,7 +163,7 @@ whether it fails depends on what's in the file (that's a `--level strict` findin
 
 [docs/MODEL.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/MODEL.md) explains how it decides
 
-## levels
+## how much it reports
 
 | level | also reports | examples |
 | --- | --- | --- |
@@ -208,7 +208,7 @@ to clear all four: annotate `amounts: list[str]`, add `if not amounts: return 0.
 
 use it on a file or a folder, not a whole project. it isn't a proof either:
 `MemoryError`, `RecursionError` and a `TypeError` from a wrong type are left out
-([docs/MODEL.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/MODEL.md#demonic) has the full list)
+([docs/MODEL.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/MODEL.md#the-demonic-level) has the full list)
 
 the level is set for the project or for some paths (see [configuration](#configuration)),
 or for one file with a comment:
@@ -217,7 +217,7 @@ or for one file with a comment:
 # ra: strict
 ```
 
-## ignoring findings
+## declaring or ignoring a finding
 
 there are three ways to settle a finding without catching it:
 
@@ -262,7 +262,7 @@ exceptions that a framework catches for you are already known: `fastapi.HTTPExce
 `click.ClickException`, `django.Http404` and so on, and anything passed to
 `@app.exception_handler(...)`
 
-## ci
+## using it within ci
 
 `check` gives the same output on every run and every platform, so it can fail a build, or
 be the check a coding agent has to pass before it calls work done
@@ -329,7 +329,7 @@ level = "strict"
 dev and deploy scripts are usually the first thing to `exclude`, since each one is its
 own program that's fine to stop with a traceback
 
-## knowledge
+## how does it know what raises?
 
 what it knows about what raises comes from:
 
@@ -355,7 +355,7 @@ what it knows about what raises comes from:
 
 [docs/PYRAS.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/PYRAS.md) is the file format
 
-## limitations
+## what it can't do
 
 - it isn't a type checker. it follows imports, annotations, type aliases, `x = Class()`,
   `self`, return types, properties, overrides and protocols, and guesses by method name

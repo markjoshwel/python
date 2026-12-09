@@ -172,7 +172,7 @@ a protocol with only `__call__` is also matched by project functions passed in a
 so a `Callable`, which says nothing about exceptions, can be swapped for a protocol that
 does
 
-## findings
+## what a finding is
 
 there's one finding per **origin**: a `raise`, or a call that leaves your code. it's put
 on the line it starts from, and lists the paths out so you can pick where a handler
@@ -186,7 +186,7 @@ store.py:88:14: uncaught OSError from path.write_bytes()
 an exception that reaches five roots is still one finding. one that's caught on four
 paths and not the fifth is reported, with the fifth
 
-## the default
+## why normal is the default
 
 `normal` reports the conditions that really go uncaught in a program. that's short
 enough to read, and nearly all of it is worth acting on
@@ -205,7 +205,7 @@ a call is resolved from what a reader could tell at a glance: imports, annotatio
 `for name, path in found.items()` of a `dict[str, Path]` makes `path` a `Path`, and so do
 `zip()`, `enumerate()` and `sorted()` of a `list[Path]`
 
-## demonic
+## the demonic level
 
 `demonic` is for code that must never fail. use it on a file or a folder, not a whole
 project

@@ -41,7 +41,7 @@ to correct it
 
 [docs/PYRAS.md](../../docs/PYRAS.md) is the format it writes
 
-## why the documentation
+## why it reads the documentation
 
 reading cpython's C source to guess what each function could raise gives thousands of
 entries that mostly say `TypeError`, which is true but no use (see

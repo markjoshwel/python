@@ -43,7 +43,7 @@ a line that's skipped or can't be parsed is reported with its file and line, and
 rest of the file is still read. like a stale ignore, it fails `check`, and the language
 server shows it on that line
 
-## lines
+## what a line can say
 
 one thing per line. `#` starts a comment
 
@@ -67,7 +67,7 @@ a class after `->` or `=` can have type arguments, which `demonic` uses: `list[s
 `tuple[str, str, str]`, `tuple[str, ...]`, `dict[str, int]`,
 `Iterator[tuple[str, list[str]]]`
 
-## names
+## naming callables and classes
 
 - a callable is named in full: `subprocess.run`, `pathlib.Path.read_text`, a bare `open`
   for a builtin
