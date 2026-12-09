@@ -74,7 +74,7 @@ def bake(cake: Cake, oven: Oven | None = None) -> Slice:
     """
 ````
 
-### sections
+### sections of a docstring
 
 | section | also written as | holds | needed when |
 | ------- | --------------- | ----- | ----------- |
@@ -104,7 +104,7 @@ docstring
 └── usage                before or after the details
 ```
 
-### rules
+### how a docstring is laid out
 
 1. a docstring starts with its preamble, one line on what the thing is or does
 
@@ -151,7 +151,7 @@ def add(a: int, b: int) -> int:  # fine bare, with small-function-lines >= 1
     return a + b
 ```
 
-### declarations
+### what goes in the backticks
 
 what goes in the backticks depends on the section:
 
@@ -402,7 +402,7 @@ format, check and generate all take these:
   also leave out files matching this, on top of the `exclude` patterns
 
 - `--ignore CODES` \
-  comma-separated [error codes or names](#errors) not to report, on top of
+  comma-separated [error codes or names](#what-each-error-code-means) not to report, on top of
   the `ignore` list. can be given more than once
 
 - `-n --ignore-no-docstring` \
@@ -435,7 +435,7 @@ the current one with any of these in it. the first one there is used:
 | `exclude` | the usual[^exclude] | patterns of files to leave out. setting this replaces the defaults |
 | `respect-gitignore` | `true` | leave out gitignored files |
 | `module-docstrings` | `false` | check and generate module docstrings too |
-| `ignore` | `[]` | [error codes or names](#errors) never to report |
+| `ignore` | `[]` | [error codes or names](#what-each-error-code-means) never to report |
 | `small-function-lines` | `0` | functions whose body is at most this many lines (not counting the docstring, blank lines or comments) may go without a docstring, or have only a preamble. 0 turns this off |
 | `multi-line-summary-on-line` | `2` | where a multi-line docstring's preamble goes: `1` right after the opening quotes, as PEP 257 has it, or `2` on the line after |
 | **`[meadoc.format]`** | | **how `meadoc format` writes docstrings** |
@@ -513,7 +513,7 @@ def tiny(a: int) -> int:  # meadow: ignore[missingDocstring]
 codes and names mean the same thing anywhere. a category code like `MDW300`
 covers its whole category, and names are matched without regard to case
 
-## errors
+## what each error code means
 
 ### MDW100 missingDocstring
 
@@ -538,7 +538,7 @@ covers its whole category, and names are matched without regard to case
 | MDW210 | misspelledSectionName | a header is close to a section name, like `args:` |
 | MDW211 | missingSectionColon | a section name is on its own without its colon |
 | MDW212 | invalidIndentation | a description has no declaration above it, or an entry is indented less than the others |
-| MDW213 | sectionsOutOfOrder | the details aren't in [order](#rules) |
+| MDW213 | sectionsOutOfOrder | the details aren't in [order](#how-a-docstring-is-laid-out) |
 | MDW214 | multiLineSummaryFirstLine | the preamble should be right after the opening quotes |
 | MDW215 | multiLineSummarySecondLine | the preamble should be on the line after the opening quotes |
 | MDW218 | duplicateClassAttributeDeclaration | an attribute is declared twice |
