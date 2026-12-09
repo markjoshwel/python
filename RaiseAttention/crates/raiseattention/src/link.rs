@@ -2025,8 +2025,7 @@ impl<'w> Linker<'w> {
     /// what `demonic` can't see of a call, and so what would let it: None if it sees all
     /// there is to it
     fn unseen(&mut self, scope: FnRef, callee: &Expr, implicit: bool) -> Option<String> {
-        let say =
-            |name: &str| format!("nothing is known of what {name} raises: say it in a .pyras file");
+        let say = |name: &str| format!("can't tell what {name} raises: say it in a .pyras file");
 
         // `with manager():` of a function of the project's, or one the knowledge knows, is
         // seen into where it's called
@@ -2053,16 +2052,25 @@ impl<'w> Linker<'w> {
             Val::Unknown => Some(match callee {
                 Expr::Attr(base, method) => match (base.as_ref(), self.eval(scope, base)) {
                     (Expr::Call(function), Val::Unknown) => format!(
-                        "nothing says what {}() returns: annotate its return",
+                        "can't tell what {}() returns: annotate its return",
                         function.render()
                     ),
                     (base, Val::Unknown) => {
-                        format!("nothing says what {} is: annotate it", base.render())
+                        format!("can't tell what {} is: annotate it", base.render())
                     }
-                    (base, _) => format!(
-                        "nothing is known of {}.{method}: say it in a .pyras file",
-                        base.render()
-                    ),
+                    // one that only ever keeps what its class was made with
+                    (_, Val::Instance(class))
+                        if let Some((maker, _)) = self.keeps(class, method) =>
+                    {
+                        let maker = &self.module(maker.module).funcs[maker.index as usize];
+                        let made = maker.qualname.trim_end_matches(".__init__");
+                        passed(&callee.render(), made)
+                    }
+                    // an attribute of one of the project's own classes: no file would say it
+                    (_, Val::Instance(_)) => {
+                        format!("can't tell what {} is: annotate it", callee.render())
+                    }
+                    (base, _) => say(&format!("{}.{method}", base.render())),
                 },
                 Expr::Name(name) => {
                     let handed = self.module(scope.module).funcs[scope.index as usize]
@@ -2073,12 +2081,16 @@ impl<'w> Linker<'w> {
                                 .iter()
                                 .all(|bind| matches!(bind, Bind::Opaque | Bind::Annot(_)))
                         });
+                    let within = &self.module(scope.module).funcs[scope.index as usize].qualname;
                     match handed {
-                        true => format!("{name} is handed in, so it could raise anything"),
-                        false => format!("nothing says what {name} is: annotate it"),
+                        true => passed(name, within),
+                        false => format!("can't tell what {name} is: annotate it"),
                     }
                 }
-                callee => format!("nothing says what {} is", callee.render()),
+                callee => format!(
+                    "can't tell what {} is, so it could raise anything",
+                    callee.render()
+                ),
             }),
             _ => None,
         }
@@ -2302,6 +2314,14 @@ impl<'w> Linker<'w> {
             _ => Vec::new(),
         }
     }
+}
+
+/// the hint for a call of what a function or class was given: nothing in the project
+/// says what its callers outside it pass
+fn passed(what: &str, to: &str) -> String {
+    format!(
+        "{what} is a function passed in to {to}(), so it could raise anything: catch Exception round the call"
+    )
 }
 
 /// whether a name is one of a function's parameters, and never bound to anything else

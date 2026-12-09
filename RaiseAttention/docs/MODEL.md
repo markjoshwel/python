@@ -168,7 +168,8 @@ around: what it can't show won't raise, it tells
 
 - a call it can't place, or can't see into, raises `Unknown?`, said with what would let
   it see: an annotation, a return annotation, or an entry in a `.pyras` file. a function
-  handed in could raise anything, so calling one is told too. `except Exception` catches
+  passed in could raise anything, so calling one is told too, as is one a class is made
+  with and keeps. `except Exception` catches
   `Unknown`, and `# ra: ignore[Unknown]` ignores it
 - what python does without a call is told, unless the check you'd write anyway rules it
   out. an `if`, a `while`, a ternary, an `and`, or an early `return`, `raise` or call of a

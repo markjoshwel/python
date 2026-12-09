@@ -1,22 +1,22 @@
 unseen.py:10:17: uncaught Unknown? from line.strip()
-    nothing says what line is: annotate it
+    can't tell what line is: annotate it
     gets out through unannotated()
 unseen.py:22:19: uncaught Unknown? from made().strip()
-    nothing says what made() returns: annotate its return
+    can't tell what made() returns: annotate its return
     gets out through returned()
 unseen.py:26:19: uncaught Unknown? from vendor.fetch()
-    nothing is known of what vendor.fetch raises: say it in a .pyras file
+    can't tell what vendor.fetch raises: say it in a .pyras file
     gets out through installed()
 unseen.py:34:12: uncaught Unknown? from func()
-    func is handed in, so it could raise anything
+    func is a function passed in to handed(), so it could raise anything: catch Exception round the call
     gets out through handed()
 unseen.py:49:10: uncaught Unknown? from with lock
-    nothing says what lock is: annotate it
+    can't tell what lock is: annotate it
     gets out through entered()
 unseen.py:63:5: uncaught unseen.Failure, raised here
     gets out through failed()
 unseen.py:71:35: uncaught Unknown? from words.bit_length()
-    nothing says what words is: annotate it
+    can't tell what words is: annotate it
     gets out through disagrees()
 7 places let exceptions out uncaught
 calls it couldn't place:

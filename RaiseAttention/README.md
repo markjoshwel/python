@@ -186,7 +186,7 @@ def first(names: list[str]) -> str:
 pay.py:4:18: uncaught ValueError? from float()
     gets out through mean()
 pay.py:4:31: uncaught Unknown? from amount.strip()
-    nothing says what amount is: annotate it
+    can't tell what amount is: annotate it
     gets out through mean()
 pay.py:5:12: uncaught ZeroDivisionError? from total / len(amounts)
     gets out through mean()
