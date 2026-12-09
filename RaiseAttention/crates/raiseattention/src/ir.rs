@@ -28,6 +28,10 @@ pub enum Expr {
     Builtin(String, Box<Expr>),
     /// a tuple of so many members, each of its own class: `tuple[Path, str]`. `demonic` only
     Members(Vec<Expr>),
+    /// a mapping of keys to values, as an annotation says: `dict[str, Path]`,
+    /// `Mapping[str, Path]`. the third is the class written, whose methods it has, or
+    /// unknown for a builtin's, which only `demonic` goes by
+    Mapping(Box<Expr>, Box<Expr>, Box<Expr>),
     /// one member of a container: `b` in `a, b = pair`, `pair[1]`, or any of them for an
     /// index that isn't written out. `demonic` only
     Nth(Box<Expr>, Option<i64>),
@@ -70,7 +74,9 @@ impl Expr {
             Expr::Many(inner) => format!("[{}]", inner.render()),
             Expr::Each(inner) => format!("each of {}", inner.render()),
             Expr::Builtin(_, inner) | Expr::Annotated(inner) => inner.render(),
-            Expr::Demonic(_, before) | Expr::Either(_, before) => before.render(),
+            Expr::Demonic(_, before) | Expr::Either(_, before) | Expr::Mapping(_, _, before) => {
+                before.render()
+            }
             Expr::Members(_) | Expr::Nth(..) | Expr::Sliced(_) | Expr::Any(_) | Expr::Unknown => {
                 "…".into()
             }
@@ -120,7 +126,8 @@ pub enum Bind {
     /// bound, but to nothing we can follow: a bare parameter, a loop variable
     Opaque,
     /// a name unpacking bound, `a` in `a, b = pair`: opaque, but for `demonic`, which
-    /// follows it to its member
+    /// follows it to its member. a loop's, `for name, path in found.items()` or `zip()`, is
+    /// followed at every level
     Unpacked(Expr),
 }
 
@@ -160,6 +167,16 @@ pub struct Args {
     pub guarded: Vec<String>,
     /// there are arguments, and every one, keywords too, is a literal or an ALL_CAPS constant
     pub constants: bool,
+}
+
+/// which parameter an argument is for
+#[derive(Clone, Debug, PartialEq)]
+pub enum Slot {
+    /// the nth positional argument, counted from 0
+    At(usize),
+    Keyword(String),
+    /// after a `*args`, or in a `**kwargs`
+    Unknown,
 }
 
 /// a test of what class an exception is
@@ -203,8 +220,8 @@ pub enum Node {
         statement: TextRange,
         /// not a call in the source: `x[key]` or a `with` entering and exiting
         implicit: bool,
-        /// arguments that may be functions the callee will call
-        callbacks: Vec<Expr>,
+        /// arguments that may be functions the callee will call, and where each goes
+        callbacks: Vec<(Slot, Expr)>,
     },
     /// an attribute read, which is a call if the attribute is a property
     Access {
@@ -287,6 +304,10 @@ pub struct Func {
     /// what it checks of its only parameter, if its whole body is `return` of isinstance
     /// checks of it, joined by `and`, `or` and `not`
     pub check: Option<Check>,
+    /// its named parameters in order, `self` too, and how many of them may be given by
+    /// position
+    pub params: Vec<String>,
+    pub positional: usize,
     pub locals: HashMap<String, Vec<Bind>>,
     pub body: Vec<Node>,
 }

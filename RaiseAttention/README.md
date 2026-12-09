@@ -341,8 +341,9 @@ level = "strict"
   where that's safe. what it can't place, it says nothing about, but at `demonic`, where
   that's what it tells. `--stats` shows how much that is, and `--unplaced` which calls
 - compiled extension modules that aren't in a `.pyras` file are silent
-- a function kept in a dict or a list and called from there looks like nothing calls it,
-  and so does one handed to a class and kept on the instance
+- a function kept in a dict or a list and called from there looks like nothing calls it.
+  one handed to a function, or to a class that keeps it on the instance, is followed to
+  where it's called only when it's handed over by name
 - there's no cache on disk. it's fast enough to not want one
 
 ## the repository

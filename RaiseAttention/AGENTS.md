@@ -86,9 +86,9 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
 - `demonic` mustn't move the other levels. extraction is cached and can't know the
   level, so it always makes what `demonic` needs: `Node::Op`, `Args.guarded`, fleeting
   facts, and the `Expr` variants that are Unknown elsewhere or carry what they were
-  before (`Builtin`, `Demonic`, `Either`). linking acts on them only where the module is
-  at `demonic`. after a change, run main's build and yours at the other three levels on a
-  real project or two and diff them, `--unplaced` and `--json` too
+  before (`Builtin`, `Demonic`, `Either`, `Mapping`). linking acts on them only where the
+  module is at `demonic`. after a change, run main's build and yours at the other three
+  levels on a real project or two and diff them, `--unplaced` and `--json` too
 - a fact added where there wasn't one moves `strict`. one only `demonic` should go by goes
   in `fleeting`, which only `demonic`'s checks read
 
@@ -143,12 +143,16 @@ it the same way on linux and run it on windows
 - compiled extension modules that aren't in a `.pyras` file are silent. there's no
   "possible native exception"
 - functions kept in a dict or list and called from there aren't followed, so they look
-  like roots, which is right by accident. nor is one handed to a constructor, kept on the
-  instance and called as `self._connect()`, which is wrong when the call is in a `try`
-- loop and comprehension variables are typed only from a container annotation:
-  `list[X]`, `Iterator[X]`, `tuple[X, ...]`, a `@contextmanager`'s `Generator[X]`. dicts,
-  `zip()`, and what installed code returns aren't, and with call results that aren't
-  typed, these are most of what `check --unplaced` lists
+  like roots, which is right by accident. one handed to a parameter, or to a constructor
+  that keeps it as `self._connect`, is followed where that's called, but only when it's
+  handed over by name. a lambda, what a call returns, a dataclass's field, and an
+  attribute that's bound anywhere else too, a subclass included, aren't
+- loop and comprehension variables are typed only from an annotation of what's gone
+  over: `list[X]`, `Iterator[X]`, `dict[K, V]` or `Mapping[K, V]` and its `items()`,
+  `keys()` and `values()`, through `zip()`, `enumerate()` and `sorted()`.
+  `list[tuple[A, B]]` is typed only at `demonic`, and a builtin's own methods,
+  `lines.append()` or `", ".join()`, are placed only there. those and call results that
+  aren't typed are most of what `check --unplaced` lists
 - values are followed only inside one function, through assignment, lists, sets, tuples,
   comprehensions and loops. a raise that guards against a bug, a parse of data the
   program wrote itself, or anything that needs an argument followed into a function,

@@ -92,6 +92,11 @@ a root is a place with no caller in the project to pass the problem to:
 - a function nothing in the project calls: a `main`, a route handler, a callback handed
   to a framework, a public function nobody uses inside
 
+a function handed to one of the project's own runs where that calls it: `job()` in
+`def run(job)`, or `self._connect()` once `__init__` has kept it there. so it isn't a
+root, and a try round that call catches what it raises. it has to be handed over by name,
+and the attribute bound to nothing else, or it's a root
+
 an `import` lets nothing in where it's written. a module's body is a root of its own,
 since anything may import it. a `lazy import` happens where its name is first read, so
 that's where the module's body runs, and where `ImportError` comes out if the module
@@ -149,6 +154,11 @@ it's unsound on purpose. where a call can't be placed, nothing is said about it.
 checker that guesses loudly gets turned off, and one that's turned off catches nothing.
 `raiseattention check --stats` says how many calls were placed, so you know how much
 it's seeing
+
+a call is placed by what a reader could tell at a glance: imports, annotations,
+`x = Class()`, `self`, return types, and what going over something annotated gives.
+`for name, path in found.items()` of a `dict[str, Path]` makes path a `Path`, and so do
+`zip()`, `enumerate()` and `sorted()` of a `list[Path]`
 
 ## turning the silence around
 
