@@ -9,6 +9,10 @@ later one replaces an earlier one:
      don't edit it
    - `curated.pyras` is the standard library by hand, read after it
    - `packages/<package>.pyras` is other packages by hand, read with it
+   - `demonic.pyras` is the builtin types by hand, read only at `demonic`. where it has
+     an entry, it replaces the others at that level, and anything read after the built-in
+     files replaces it. at the other levels, raising nothing and not being known come to
+     the same, so it'd say nothing there
 2. `raises.pyras` in the installed package's own folder, where it'd keep its `py.typed`
 3. a `<package>-raises/` folder of `.pyras` files in site-packages, written for a package
    by someone else. it's what a `-stubs` package is to a type checker, and it beats the
@@ -54,7 +58,12 @@ one thing per line. `#` starts a comment
 | `modules abc contextlib` | modules that are always there, so a `lazy import` of one can't fail |
 | `allow click.ClickException` | classes something else catches for you |
 
-`os.{remove,unlink}: OSError` is both lines at once. a name has one pair of braces at most
+`os.{remove,unlink}: OSError` is both lines at once, and a name with two pairs of braces is
+every pairing
+
+a class after `->` or `=` may say what's in it, which `demonic` goes by: `list[str]`,
+`tuple[str, str, str]`, `tuple[str, ...]`, `dict[str, int]`, or anything else with one,
+`Iterator[tuple[str, list[str]]]`
 
 ## names
 
@@ -95,6 +104,7 @@ next: StopIteration? unless 2
 | `unless numeric` | unless the first argument is plainly a number |
 | `unless memory` | unless the first argument is a buffer in memory: `io.BytesIO`, `io.StringIO` |
 | `before 3.13` | only on pythons older than that, if the project still supports one |
+| `since 3.14` | only from that python on, unless the project says it stops short of it |
 
 every guard of an item has to hold. the same class can be listed twice with different
 marks and guards, as `int` does
@@ -107,11 +117,17 @@ the oldest python a project runs on is the first of these that says:
    `pyvenv.cfg`
 4. the oldest python still getting security fixes, 3.11 as of december 2026
 
-so `>=3.10` keeps `before 3.13` items and `>=3.13` drops them. an item for something
-raised only since some version needs no guard, as the newest python raises it
+so `>=3.10` keeps `before 3.13` items and `>=3.13` drops them
+
+the newest python is only ever what `requires-python` says, by an upper bound that names
+a minor version: `<3.14`, `<=3.13`, `==3.13.*`, `~=3.13.2`. most projects have none, and
+then a `since` item always holds, since they may be run on something newer. a
+`.python-version` file is where a project is worked on, not all it allows, so it isn't
+asked
 
 ```text
 pathlib.Path.resolve: OSError if strict, RuntimeError before 3.13
+zipfile.ZipFile.read: zipfile.BadZipFile, compression.ZstdError since 3.14
 ```
 
 ## what belongs in one

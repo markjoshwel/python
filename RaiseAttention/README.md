@@ -6,7 +6,7 @@
 
 point it at a file or a project, and it tells you where you haven't caught your exceptions
 
-version 2026.12.9, beta 2
+version 2026.12.9, beta 3
 
 - [usage](#usage)
   - [installation](#installation)
@@ -29,7 +29,7 @@ version 2026.12.9, beta 2
 it's a beta, so ask for it by version, or let pre-releases in
 
 ```text
-uv tool install raiseattention==2026.12.9b2
+uv tool install raiseattention==2026.12.9b3
 ```
 
 ```text
@@ -39,7 +39,7 @@ pip install --pre raiseattention
 in a project, as a dev dependency:
 
 ```text
-uv add --dev raiseattention==2026.12.9b2
+uv add --dev raiseattention==2026.12.9b3
 ```
 
 there are wheels for macos, linux and windows. anywhere
@@ -55,6 +55,7 @@ cargo install --path crates/raiseattention
 raiseattention check                  # the project you're in
 raiseattention check src/app.py       # the project, but only told about one file
 raiseattention check --level strict   # the maybes too
+raiseattention check --level demonic src/payments/  # and whatever it can't show won't raise
 raiseattention check --json           # for programs
 raiseattention check --stats          # and how much of the project it understood
 raiseattention check --unplaced       # and the calls it couldn't place
@@ -74,8 +75,19 @@ files, so the command has to be installed first
 1. in zed, open the command palette and run `zed: install dev extension`
 2. pick the `editors/zed` directory of your clone
 
-findings show up as you type, and hovering a call says what it raises. if the command
-isn't on your `PATH`, tell zed where it is:
+findings show up as you type, and hovering a call says what it raises. each finding has
+quick fixes, offered as code actions:
+
+- **declare** puts what gets out in the raises of the docstring of the function it gets
+  out of, in the format the docstring is already in, or meadow's for one that's new
+- **ignore** writes `# ra: ignore[OSError] why` on its line, or adds to the ignore that's
+  there. anything else in the comment goes after it, since the ignore has to come first
+
+`why` and a docstring's `when` are for you to fill in. there's no fix that catches it,
+since what a handler does is yours to decide, and one that only raises again catches
+nothing
+
+if the command isn't on your `PATH`, tell zed where it is:
 
 ```json
 {
@@ -87,7 +99,8 @@ isn't on your `PATH`, tell zed where it is:
 }
 ```
 
-any other editor that speaks the language server protocol can run `raiseattention lsp` too
+any other editor that speaks the language server protocol can run `raiseattention lsp` too,
+quick fixes and all
 
 ## what does it tell?
 
@@ -139,16 +152,56 @@ isn't either: whether that one can fail depends on what's in the file, so it wai
 
 ## how much does it tell?
 
-every exception is one of three kinds, by whose fault it'd be
+every exception is one of three kinds, by whose fault it'd be, and `demonic` adds a fourth
+for what it can't see
 
 | kind | whose fault | examples | told at |
 | --- | --- | --- | --- |
 | condition | the world's | a file that isn't there, a network that's down, text that isn't json | `normal` |
 | maybe `?` | depends on the data | `int(text)`, `mapping[key]`, `path.relative_to(other)` | `strict` |
 | bug `~` | yours | `TypeError`, `AttributeError`, `AssertionError`, `NotImplementedError` | `pedantic` |
+| unknown `?` | nobody's, yet | a call it can't see into, `xs[i]`, `a / b`, `a, b = pair`, `next(it)` | `demonic` |
 
 `SystemExit`, `KeyboardInterrupt` and the like are never told, since getting out is
 what they're for
+
+`demonic` turns the silence around, for code that must never fail. what it can't show
+won't raise, it tells: a call it can't place is `Unknown?`, said with what would let it
+see, and what python does without a call is told unless the check you'd write anyway
+rules it out
+
+```python
+def mean(amounts) -> float:
+    total = 0.0
+    for amount in amounts:
+        total += float(amount.strip())
+    return total / len(amounts)
+
+
+def first(names: list[str]) -> str:
+    return names[0].title()
+```
+
+```text
+pay.py:4:18: uncaught ValueError? from float()
+    gets out through mean()
+pay.py:4:31: uncaught Unknown? from amount.strip()
+    can't tell what amount is: annotate it
+    gets out through mean()
+pay.py:5:12: uncaught ZeroDivisionError? from total / len(amounts)
+    gets out through mean()
+pay.py:9:12: uncaught IndexError? from names[…]
+    gets out through first()
+4 places let exceptions out uncaught
+```
+
+`amounts: list[str]`, an `if not amounts: return 0.0`, a `try` around the `float()` and
+`names[0].title() if names else ""` make it say nothing
+
+it's for a file or a folder, not a whole project. with a strict type checker it comes
+close to "can't fail", but it isn't a proof: `MemoryError`, `RecursionError`, and a
+`TypeError` from the wrong type are left out. [docs/MODEL.md](docs/MODEL.md#turning-the-silence-around)
+has what it tells, what rules each one out, and what it leaves out
 
 the level is set for the project, for some paths of it, or for a file:
 
@@ -156,10 +209,12 @@ the level is set for the project, for some paths of it, or for a file:
 # ra: strict
 ```
 
+or `# ra: demonic`, which is the way to keep it to the files that need it
+
 ## telling it you know
 
 say it in the docstring of the function it gets out of, the last one in
-`gets out through`, in meadow's format, google's, numpy's or sphinx's
+`gets out through`, in meadow's format, google's, numpy's, sphinx's or epytext's
 
 ```python
 def main() -> None:
@@ -218,6 +273,18 @@ in CI:
 - run: raiseattention check
 ```
 
+code that must never fail can be held to `demonic` on its own, while the rest stays as
+it is
+
+```toml
+[[tool.raiseattention.overrides]]
+paths = ["src/app/payments/**"]
+level = "demonic"
+```
+
+a `demonic` finding is fixed like any other: annotate what it can't place, add the check,
+catch it, or ignore it with a reason. `# ra: ignore[Unknown] why` ignores what it can't see
+
 `--unplaced` lists what it isn't looking at, and `--by-root` groups the same findings by
 the root they get out of, most first. neither changes the exit code. `--json` always has
 both groupings: `findings`, and `roots` with each one's indices into it
@@ -239,7 +306,7 @@ in `pyproject.toml` under `[tool.raiseattention]`, or in a `raiseattention.toml`
 
 ```toml
 [tool.raiseattention]
-level = "normal"            # or "strict", or "pedantic"
+level = "normal"            # or "strict", "pedantic", or "demonic"
 roots = "uncalled"          # or "public", if you're a library: see docs/MODEL.md
 exclude = ["scripts/**"]    # files to leave out
 tests = false               # test files are left out unless this is true
@@ -283,11 +350,12 @@ level = "strict"
 
 - it isn't a type checker. it follows imports, annotations, type aliases, `x = Class()`,
   `self`, return types, properties, overrides and protocols, and guesses by method name
-  where that's safe. what it can't place, it says nothing about. `--stats` shows how much
-  that is, and `--unplaced` which calls
+  where that's safe. what it can't place, it says nothing about, but at `demonic`, where
+  that's what it tells. `--stats` shows how much that is, and `--unplaced` which calls
 - compiled extension modules that aren't in a `.pyras` file are silent
-- a function kept in a dict or a list and called from there looks like nothing calls it,
-  and so does one handed to a class and kept on the instance
+- a function kept in a dict or a list and called from there looks like nothing calls it.
+  one handed to a function, or to a class that keeps it on the instance, is followed to
+  where it's called only when it's handed over by name
 - there's no cache on disk. it's fast enough to not want one
 
 ## the repository

@@ -31,6 +31,9 @@ pub enum Level {
     Strict,
     /// and the bugs
     Pedantic,
+    /// and whatever can't be shown not to raise: calls it can't see into, and what python
+    /// raises without a call, like `xs[i]` and `a / b`
+    Demonic,
 }
 
 impl Level {
@@ -39,6 +42,7 @@ impl Level {
             "normal" => Some(Level::Normal),
             "strict" => Some(Level::Strict),
             "pedantic" => Some(Level::Pedantic),
+            "demonic" => Some(Level::Demonic),
             _ => None,
         }
     }
@@ -158,6 +162,8 @@ pub enum Guard {
     UnlessMemory,
     /// only on pythons older than this one, which the project still supports
     Before(u8, u8),
+    /// only from this python on, which the project may not run on at all
+    Since(u8, u8),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -189,6 +195,9 @@ impl Raise {
             Guard::Before(major, minor) => {
                 args.python.is_some_and(|floor| floor < (*major, *minor))
             }
+            Guard::Since(major, minor) => args
+                .newest
+                .is_none_or(|ceiling| ceiling >= (*major, *minor)),
         })
     }
 
@@ -202,6 +211,9 @@ pub struct Knowledge {
     raises: HashMap<String, Vec<Raise>>,
     returns: HashMap<String, String>,
     attributes: HashMap<String, String>,
+    /// what `demonic` knows over the rest: what the builtin types' methods raise and return,
+    /// which the other levels leave unsaid. anything read after it replaces it
+    demonic: Demonic,
     ducks: HashMap<String, String>,
     bases: HashMap<String, Vec<String>>,
     aliases: HashMap<String, String>,
@@ -215,8 +227,17 @@ pub struct Knowledge {
     standard: HashSet<String>,
 }
 
+/// the entries only `demonic` reads
+#[derive(Debug, Default)]
+struct Demonic {
+    raises: HashMap<String, Vec<Raise>>,
+    returns: HashMap<String, String>,
+    attributes: HashMap<String, String>,
+}
+
 const MINED: &str = include_str!("../knowledge/stdlib-3.15.pyras");
 const CURATED: &str = include_str!("../knowledge/curated.pyras");
+const DEMONIC: &str = include_str!("../knowledge/demonic.pyras");
 
 /// what's known of packages outside the standard library, read with the curated file
 const PACKAGES: &[(&str, &str)] = &[
@@ -296,6 +317,17 @@ impl Knowledge {
                 panic!("bundled {name}: line {line}: {error}");
             }
         }
+
+        // read on its own, so the other levels never see it
+        let mut demonic = Knowledge::default();
+        if let Some((line, error)) = demonic.load(DEMONIC, None).first() {
+            panic!("bundled demonic.pyras: line {line}: {error}");
+        }
+        knowledge.demonic = Demonic {
+            raises: demonic.raises,
+            returns: demonic.returns,
+            attributes: demonic.attributes,
+        };
 
         knowledge
     }
@@ -395,6 +427,7 @@ impl Knowledge {
                     own(&names)?;
                     for name in names {
                         self.speak(&name);
+                        self.demonic.returns.remove(&name);
                         self.returns.insert(name, class.trim().into());
                     }
                 } else if let Some((names, class)) = line.split_once(" = ") {
@@ -402,6 +435,7 @@ impl Knowledge {
                     own(&names)?;
                     for name in names {
                         self.speak(&name);
+                        self.demonic.attributes.remove(name.as_str());
                         self.attributes.insert(name, class.trim().into());
                     }
                 } else if let Some((names, raises)) = line.split_once(':') {
@@ -424,6 +458,7 @@ impl Knowledge {
     /// set what a callable raises
     pub fn know(&mut self, name: &str, raises: Vec<Raise>) {
         self.speak(name);
+        self.demonic.raises.remove(name);
         self.raises.insert(name.into(), raises);
     }
 
@@ -442,14 +477,39 @@ impl Knowledge {
         self.raises.get(name).map(Vec::as_slice)
     }
 
+    /// what a callable raises, as a place at `demonic` or not knows it
+    pub fn raises_at(&self, name: &str, demonic: bool) -> Option<&[Raise]> {
+        match self.demonic.raises.get(name) {
+            Some(raises) if demonic => Some(raises),
+            _ => self.raises(name),
+        }
+    }
+
     /// the class a call to this returns an instance of
     pub fn returns(&self, name: &str) -> Option<&str> {
         self.returns.get(name).map(String::as_str)
     }
 
+    /// the class a call returns, as a place at `demonic` or not knows it. `demonic`'s may
+    /// say what's in it: `list[str]`, `tuple[str, str, str]`
+    pub fn returns_at(&self, name: &str, demonic: bool) -> Option<&str> {
+        match self.demonic.returns.get(name) {
+            Some(class) if demonic => Some(class),
+            _ => self.returns(name),
+        }
+    }
+
     /// the class this attribute is an instance of
     pub fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes.get(name).map(String::as_str)
+    }
+
+    /// the class an attribute is, as a place at `demonic` or not knows it
+    pub fn attribute_at(&self, name: &str, demonic: bool) -> Option<&str> {
+        match self.demonic.attributes.get(name) {
+            Some(class) if demonic => Some(class),
+            _ => self.attribute(name),
+        }
     }
 
     /// the method a name most likely is, when nothing's known about its object
@@ -501,7 +561,7 @@ fn inside(package: Option<&str>, name: &str) -> bool {
     })
 }
 
-/// `a.{b,c}.d` is `a.b.d` and `a.c.d`
+/// `a.{b,c}.d` is `a.b.d` and `a.c.d`, and each pair of braces multiplies
 fn expand(names: &str) -> Vec<String> {
     let Some((before, rest)) = names.split_once('{') else {
         return vec![names.into()];
@@ -510,9 +570,10 @@ fn expand(names: &str) -> Vec<String> {
         return vec![names.into()];
     };
 
+    // what's after may have braces of its own: `a.{B,C}.{d,e}`
     choices
         .split(',')
-        .map(|choice| format!("{before}{}{after}", choice.trim()))
+        .flat_map(|choice| expand(&format!("{before}{}{after}", choice.trim())))
         .collect()
 }
 
@@ -547,14 +608,15 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
                 ("unless", "literal") => Guard::UnlessLiteral,
                 ("unless", "numeric") => Guard::UnlessNumeric,
                 ("unless", "memory") => Guard::UnlessMemory,
-                ("before", version) => match version
+                ("before" | "since", version) => match version
                     .split_once('.')
                     .map(|(major, minor)| (major.parse::<u8>(), minor.parse::<u8>()))
                 {
-                    Some((Ok(major), Ok(minor))) => Guard::Before(major, minor),
+                    Some((Ok(major), Ok(minor))) if word == "before" => Guard::Before(major, minor),
+                    Some((Ok(major), Ok(minor))) => Guard::Since(major, minor),
                     _ => {
                         return Err(format!(
-                            "`before` needs a version like 3.13, not `{version}`"
+                            "`{word}` needs a version like 3.13, not `{version}`"
                         ));
                     }
                 },
@@ -562,7 +624,11 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
                     Ok(count) => Guard::UnlessCount(count),
                     Err(_) => Guard::Unless(value.into()),
                 },
-                _ => return Err(format!("expected `if`, `unless` or `before`, not `{word}`")),
+                _ => {
+                    return Err(format!(
+                        "expected `if`, `unless`, `before` or `since`, not `{word}`"
+                    ));
+                }
             });
         }
 
@@ -579,6 +645,16 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn braces_multiply() {
+        assert_eq!(expand("os.{remove,unlink}"), ["os.remove", "os.unlink"]);
+        assert_eq!(
+            expand("a.{B,C}.{d,e}"),
+            ["a.B.d", "a.B.e", "a.C.d", "a.C.e"]
+        );
+        assert_eq!(expand("plain"), ["plain"]);
+    }
 
     #[test]
     fn reads_every_kind_of_line() {

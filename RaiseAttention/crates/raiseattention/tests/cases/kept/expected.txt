@@ -1,0 +1,13 @@
+kept.py:14:9: uncaught ValueError, raised here
+    gets out through make_connection() ← Store.open()
+kept.py:19:19: uncaught UnicodeDecodeError from Path().read_text()
+    gets out through other_connection() ← Store.open()
+kept.py:24:18: uncaught UnicodeDecodeError from Path().read_text()
+    gets out through pooled_connection() ← Store.open()
+kept.py:72:20: uncaught OSError from Path().unlink()
+    gets out through hidden()
+kept.py:81:21: uncaught OSError from Path().unlink()
+    gets out through swapped_connection()
+5 places let exceptions out uncaught
+calls it couldn't place:
+    kept.py:98:25: self._connect()

@@ -105,6 +105,9 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) -> 
             relative(world, module),
             message(finding)
         );
+        if let Some(hint) = &finding.origin.hint {
+            let _ = writeln!(out, "    {hint}");
+        }
 
         for way in finding.routes.iter().take(ROUTES) {
             let _ = writeln!(out, "    gets out through {}", route(world, way));
@@ -325,6 +328,8 @@ struct Found<'a> {
     end_line: u32,
     end_column: u32,
     what: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<&'a str>,
     function: String,
     message: String,
     classes: &'a [Escaped],
@@ -400,6 +405,7 @@ pub fn json(world: &World, analysis: &Analysis, unplaced: bool) -> String {
             end_line,
             end_column,
             what: &finding.origin.what,
+            hint: finding.origin.hint.as_deref(),
             function: named(world, finding.origin.function),
             message: message(finding),
             classes: &finding.classes,

@@ -59,7 +59,8 @@ struct Project {
     #[arg(default_value = ".")]
     paths: Vec<PathBuf>,
 
-    /// how much to report, over the configuration: conditions, and maybes, and bugs
+    /// how much to report, over the configuration: conditions, and maybes, and bugs, and
+    /// whatever can't be shown not to raise
     #[arg(long, value_enum)]
     level: Option<LevelArg>,
 
@@ -77,6 +78,7 @@ enum LevelArg {
     Normal,
     Strict,
     Pedantic,
+    Demonic,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -105,6 +107,7 @@ fn open(project: &Project) -> Result<(World, Analysis, impl Fn(&Path) -> bool), 
             LevelArg::Normal => Level::Normal,
             LevelArg::Strict => Level::Strict,
             LevelArg::Pedantic => Level::Pedantic,
+            LevelArg::Demonic => Level::Demonic,
         };
     }
     if let Some(roots) = project.roots {

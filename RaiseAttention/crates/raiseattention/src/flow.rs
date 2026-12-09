@@ -326,6 +326,11 @@ pub fn analyse(world: &mut World) -> Analysis {
     }
 
     for function in roots.difference(&blind) {
+        // a protocol's method raises nothing itself: what it declares is for what fits it
+        if linker.asked(*function).is_some() {
+            continue;
+        }
+
         let definition = &world.modules[function.module as usize].funcs[function.index as usize];
         let dead: Vec<&str> = definition
             .declared
@@ -426,7 +431,7 @@ fn related(linker: &Linker, class: &str, name: &str) -> bool {
 
 /// the lines an ignore comment for a place may be on: from where it starts to where its
 /// statement ends
-fn lines(module: &Module, at: TextRange, statement: TextRange) -> RangeInclusive<u32> {
+pub fn lines(module: &Module, at: TextRange, statement: TextRange) -> RangeInclusive<u32> {
     let first = module.line(at.start().to_u32());
     let last = module
         .line(statement.end().to_u32().saturating_sub(1))

@@ -1,3 +1,13 @@
+demonic.py:9:16: uncaught OSError, UnicodeDecodeError from path.read_text()
+    gets out through kinds()
+demonic.py:9:29: uncaught ValueError? from int()
+    gets out through kinds()
+demonic.py:9:45: uncaught TypeError~, ValueError~ from json.dumps()
+    gets out through kinds()
+demonic.py:9:63: uncaught ValueError? from path.relative_to()
+    gets out through kinds()
+demonic.py:10:5: uncaught NotImplementedError~, raised here
+    gets out through kinds()
 normal.py:8:16: uncaught OSError, UnicodeDecodeError from path.read_text()
     gets out through kinds()
 pedantic/everything.py:8:16: uncaught OSError, UnicodeDecodeError from path.read_text()
@@ -16,4 +26,4 @@ strict.py:9:29: uncaught ValueError? from int()
     gets out through kinds()
 strict.py:9:63: uncaught ValueError? from path.relative_to()
     gets out through kinds()
-9 places let exceptions out uncaught
+14 places let exceptions out uncaught

@@ -1,0 +1,178 @@
+# what `demonic` knows of the builtin types, read only at that level
+#
+# the other levels say nothing of a call nothing is known of, so `str.strip` raising
+# nothing and `str.strip` unknown come to the same. at `demonic` an unknown call is told,
+# so what's known not to raise has to be said: `-`. an entry here replaces the mined and
+# curated one of the same name, at `demonic` only, and anything read after the bundled
+# files, a package's or the project's, replaces it
+#
+# a return may say what's in it: `list[str]`, `tuple[str, str, str]`, `tuple[str, ...]`
+#
+# taken from python 3.15's documentation of the builtin types. TypeError from the wrong
+# type, MemoryError, and OverflowError or ValueError from a float that's inf or nan, are
+# left out: a type checker sees the first, and nothing sees the rest
+
+
+# str
+
+str.{capitalize,casefold,center,count,endswith,expandtabs,find,isalnum,isalpha,isascii}: -
+str.{isdecimal,isdigit,isidentifier,islower,isnumeric,isprintable,isspace,istitle,isupper}: -
+str.{join,ljust,lower,lstrip,maketrans,removeprefix,removesuffix,replace,rfind,rjust}: -
+str.{rstrip,splitlines,startswith,strip,swapcase,title,translate,upper,zfill}: -
+# an empty separator, which a literal one never is
+str.{split,rsplit,partition,rpartition}: ValueError? unless literal
+str.{index,rindex}: ValueError?
+# utf-8 can't encode a lone surrogate, which json and os.fsdecode can both hand over
+str.encode: UnicodeEncodeError? unless errors unless 2
+str.{format,format_map}: KeyError?, IndexError?
+str.__getitem__: IndexError?
+
+str.{capitalize,casefold,center,expandtabs,join,ljust,lower,lstrip,removeprefix,removesuffix} -> str
+str.{replace,rjust,rstrip,strip,swapcase,title,translate,upper,zfill,format,format_map} -> str
+str.{split,rsplit,splitlines} -> list[str]
+str.{partition,rpartition} -> tuple[str, str, str]
+str.encode -> bytes
+str.{count,find,rfind,index,rindex} -> int
+
+
+# bytes and bytearray
+
+bytes.{capitalize,center,count,endswith,expandtabs,find,hex,isalnum,isalpha}: -
+bytearray.{capitalize,center,count,endswith,expandtabs,find,hex,isalnum,isalpha}: -
+bytes.{isascii,isdigit,islower,isspace,istitle,isupper,join,ljust,lower,lstrip}: -
+bytearray.{isascii,isdigit,islower,isspace,istitle,isupper,join,ljust,lower,lstrip}: -
+bytes.{maketrans,removeprefix,removesuffix,replace,rfind,rjust,rstrip}: -
+bytearray.{maketrans,removeprefix,removesuffix,replace,rfind,rjust,rstrip}: -
+bytes.{splitlines,startswith,strip,swapcase,title,translate,upper,zfill}: -
+bytearray.{splitlines,startswith,strip,swapcase,title,translate,upper,zfill}: -
+bytes.{split,rsplit,partition,rpartition,fromhex}: ValueError? unless literal
+bytearray.{split,rsplit,partition,rpartition,fromhex}: ValueError? unless literal
+bytes.{index,rindex}: ValueError?
+bytearray.{index,rindex}: ValueError?
+{bytes,bytearray}.decode: UnicodeDecodeError? unless errors unless 2
+{bytes,bytearray}.__getitem__: IndexError?
+bytearray.{clear,copy,extend,reverse}: -
+# a byte is 0 to 255
+bytearray.{append,insert}: ValueError?
+bytearray.pop: IndexError?
+bytearray.remove: ValueError?
+bytearray.{__setitem__,__delitem__}: IndexError?
+
+bytes.{capitalize,center,expandtabs,join,ljust,lower,lstrip,removeprefix} -> bytes
+bytearray.{capitalize,center,expandtabs,join,ljust,lower,lstrip,removeprefix} -> bytes
+bytes.{removesuffix,replace,rjust,rstrip,strip,swapcase,title,translate,upper,zfill} -> bytes
+bytearray.{removesuffix,replace,rjust,rstrip,strip,swapcase,title,translate,upper,zfill} -> bytes
+bytes.{split,rsplit,splitlines} -> list[bytes]
+bytearray.{split,rsplit,splitlines} -> list[bytes]
+bytes.{partition,rpartition} -> tuple[bytes, bytes, bytes]
+bytearray.{partition,rpartition} -> tuple[bytes, bytes, bytes]
+bytes.{decode,hex} -> str
+bytearray.{decode,hex} -> str
+
+
+# list and tuple
+
+list.{append,clear,copy,count,extend,insert,reverse,sort}: -
+list.pop: IndexError?
+list.{remove,index}: ValueError?
+list.{__getitem__,__setitem__,__delitem__}: IndexError?
+list.copy -> list
+tuple.count: -
+tuple.index: ValueError?
+tuple.__getitem__: IndexError?
+
+
+# dict
+
+dict.{clear,copy,fromkeys,get,items,keys,setdefault,update,values,__setitem__}: -
+dict.pop: KeyError? unless 2
+dict.popitem: KeyError?
+dict.{__getitem__,__delitem__}: KeyError?
+dict.copy -> dict
+
+
+# set and frozenset
+
+set.{copy,difference,intersection,isdisjoint,issubset,issuperset}: -
+frozenset.{copy,difference,intersection,isdisjoint,issubset,issuperset}: -
+set.{symmetric_difference,union}: -
+frozenset.{symmetric_difference,union}: -
+set.{add,clear,difference_update,discard,intersection_update,symmetric_difference_update,update}: -
+set.{remove,pop}: KeyError?
+set.{copy,difference,intersection,symmetric_difference,union} -> set
+frozenset.{copy,difference,intersection,symmetric_difference,union} -> set
+
+
+# numbers
+
+int.{as_integer_ratio,bit_count,bit_length,from_bytes,is_integer,conjugate}: -
+int.to_bytes: OverflowError?
+int.to_bytes -> bytes
+float.{hex,is_integer,conjugate}: -
+float.fromhex: ValueError? unless literal
+
+
+# builtins
+
+# a code point is 0 to 0x10ffff
+chr: ValueError? unless literal
+zip: ValueError? if strict
+{len,ord,hash,id} -> int
+{sorted} -> list
+{repr,ascii,format,chr,hex,oct,bin,input} -> str
+
+
+# pathlib's pure paths, which are only text
+
+pathlib.{PurePath,PurePosixPath,PureWindowsPath}: -
+pathlib.PurePath.{as_posix,is_absolute,is_relative_to,joinpath,with_segments}: -
+pathlib.Path.{as_posix,is_absolute,is_relative_to,joinpath,with_segments}: -
+pathlib.PurePath.{__truediv__,__rtruediv__,__str__,__fspath__}: -
+pathlib.Path.{__truediv__,__rtruediv__,__str__,__fspath__}: -
+pathlib.PurePath.{match,full_match}: ValueError? unless literal
+pathlib.Path.{match,full_match}: ValueError? unless literal
+pathlib.PurePath.{relative_to,with_name,with_stem,with_suffix}: ValueError?
+pathlib.Path.{relative_to,with_name,with_stem,with_suffix}: ValueError?
+# a relative path is no file uri
+pathlib.{PurePath,Path}.as_uri: ValueError?
+
+pathlib.PurePath.{joinpath,with_name,with_stem,with_suffix,relative_to,with_segments,__truediv__} -> pathlib.PurePath
+pathlib.Path.{with_segments,__truediv__} -> pathlib.Path
+pathlib.PurePath.parent = pathlib.PurePath
+pathlib.PurePath.{name,stem,suffix,anchor,drive,root} = str
+pathlib.Path.{name,stem,suffix,anchor,drive,root} = str
+pathlib.PurePath.{suffixes} = list[str]
+pathlib.Path.{suffixes} = list[str]
+pathlib.PurePath.{parts} = tuple[str, ...]
+pathlib.Path.{parts} = tuple[str, ...]
+pathlib.Path.as_posix -> str
+pathlib.PurePath.as_posix -> str
+pathlib.PurePath.parents = tuple[pathlib.PurePath, ...]
+pathlib.Path.parents = tuple[pathlib.Path, ...]
+# what's read is text or bytes, whatever it raises reading it
+pathlib.Path.read_text -> str
+pathlib.Path.read_bytes -> bytes
+http.client.HTTPResponse.read -> bytes
+io.TextIOWrapper.{read,readline} -> str
+io.TextIOWrapper.readlines -> list[str]
+# a walk gives each directory, its directories and its files
+os.walk -> Iterator[tuple[str, list[str], list[str]]]
+
+
+# locks, entered and left
+
+threading.Lock.{__enter__,__exit__,acquire,locked}: -
+threading.RLock.{__enter__,__exit__,acquire}: -
+threading.{Condition,Semaphore,BoundedSemaphore}.{__enter__,__exit__,acquire}: -
+
+
+# the rest of the standard library, as far as it's been needed
+
+typing.{ParamSpec,TypeVarTuple,NewType}: -
+# a range with nothing in it, or a sequence with nothing in it
+random.{randint,randrange}: ValueError? unless literal
+random.choice: IndexError?
+random.{random,uniform,shuffle,seed}: -
+# writing to a closed or broken stdout is left out, as it is for print
+sys.stdout.{write,flush}: -
+sys.stderr.{write,flush}: -

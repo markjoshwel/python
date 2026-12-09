@@ -1,0 +1,21 @@
+naive.py:13:5: uncaught ValueError? from unpacking into key, value
+    gets out through parse() ← parse_all() ← report()
+naive.py:14:33: uncaught ValueError? from int()
+    gets out through parse() ← parse_all() ← report()
+naive.py:22:12: uncaught ZeroDivisionError? from done / total
+    gets out through ratio() ← report()
+naive.py:26:12: uncaught ZeroDivisionError? from sum(values) / len(values)
+    gets out through average() ← report()
+naive.py:30:12: uncaught IndexError? from options[…]
+    gets out through pick() ← report()
+naive.py:34:12: uncaught IndexError? from options[…]
+    gets out through first() ← report()
+naive.py:38:12: uncaught KeyError? from settings[…]
+    gets out through lookup() ← report()
+naive.py:42:18: uncaught IndexError? from queue.pop()
+    gets out through take() ← report()
+naive.py:46:12: uncaught ValueError? from max()
+    gets out through worst() ← report()
+naive.py:54:25: uncaught ValueError? from int()
+    gets out through report()
+10 places let exceptions out uncaught

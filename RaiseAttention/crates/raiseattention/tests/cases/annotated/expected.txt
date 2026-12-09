@@ -1,0 +1,4 @@
+pkg/gate.py:6:9: uncaught PermissionError, raised here
+    gets out through Visitor.may_edit() ← a()
+    gets out through Visitor.may_edit() ← b()
+1 place lets exceptions out uncaught

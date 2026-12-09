@@ -22,6 +22,31 @@ pub enum Expr {
     Many(Box<Expr>),
     /// one of what going over the inner expression gives: `x` in `for x in xs`
     Each(Box<Expr>),
+    /// an instance of a builtin class, as a literal or an annotation with its parameters
+    /// says: `{}`, `"text"`, `dict[str, int]`. only `demonic` goes by the class. anywhere
+    /// else it's what's inside, which is what it was before there was a class to it
+    Builtin(String, Box<Expr>),
+    /// a tuple of so many members, each of its own class: `tuple[Path, str]`. `demonic` only
+    Members(Vec<Expr>),
+    /// a mapping of keys to values, as an annotation says: `dict[str, Path]`,
+    /// `Mapping[str, Path]`. the third is the class written, whose methods it has, or
+    /// unknown for a builtin's, which only `demonic` goes by
+    Mapping(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// one member of a container: `b` in `a, b = pair`, `pair[1]`, or any of them for an
+    /// index that isn't written out. `demonic` only
+    Nth(Box<Expr>, Option<i64>),
+    /// a slice of the inner expression, which is of its class: `args[1:]`. `demonic` only
+    Sliced(Box<Expr>),
+    /// what `demonic` makes of something, and what the other levels do: `cast(T, x)` is a T
+    /// to `demonic`, and what it was before to the rest
+    Demonic(Box<Expr>, Box<Expr>),
+    /// an instance of the class an annotation names, as `x: T` binds x to one
+    Annotated(Box<Expr>),
+    /// an annotation of one of several classes, `str | Path`, and the one the other levels
+    /// take it to be. `demonic` takes it to be none of them, unless they say the same
+    Either(Vec<Expr>, Box<Expr>),
+    /// one of several values, `a if test else b`, if they say the same. `demonic` only
+    Any(Vec<Expr>),
     Unknown,
 }
 
@@ -31,6 +56,7 @@ impl Expr {
         match self {
             Expr::Name(name) | Expr::Attr(_, name) => Some(name),
             Expr::Call(inner) => inner.last(),
+            Expr::Demonic(_, before) | Expr::Either(_, before) => before.last(),
             _ => None,
         }
     }
@@ -47,7 +73,29 @@ impl Expr {
             Expr::Tuple(_) => "(…)".into(),
             Expr::Many(inner) => format!("[{}]", inner.render()),
             Expr::Each(inner) => format!("each of {}", inner.render()),
-            Expr::Unknown => "…".into(),
+            Expr::Builtin(_, inner) | Expr::Annotated(inner) => inner.render(),
+            Expr::Demonic(_, before) | Expr::Either(_, before) | Expr::Mapping(_, _, before) => {
+                before.render()
+            }
+            Expr::Members(_) | Expr::Nth(..) | Expr::Sliced(_) | Expr::Any(_) | Expr::Unknown => {
+                "…".into()
+            }
+        }
+    }
+
+    /// whether name resolution outside `demonic` can make nothing of it
+    pub fn unknown(&self) -> bool {
+        match self {
+            Expr::Unknown
+            | Expr::Members(_)
+            | Expr::Nth(..)
+            | Expr::Sliced(_)
+            | Expr::Annotated(_)
+            | Expr::Any(_) => true,
+            Expr::Builtin(_, inner) | Expr::Demonic(_, inner) | Expr::Either(_, inner) => {
+                inner.unknown()
+            }
+            _ => false,
         }
     }
 }
@@ -77,6 +125,10 @@ pub enum Bind {
     ClsOf(u32),
     /// bound, but to nothing we can follow: a bare parameter, a loop variable
     Opaque,
+    /// a name unpacking bound, `a` in `a, b = pair`: opaque, but for `demonic`, which
+    /// follows it to its member. a loop's, `for name, path in found.items()` or `zip()`, is
+    /// followed at every level
+    Unpacked(Expr),
 }
 
 /// whether a keyword argument's value is known to be truthy or falsy
@@ -105,11 +157,26 @@ pub struct Args {
     pub memory: bool,
     /// the oldest python the project runs on. linking sets it
     pub python: Option<(u8, u8)>,
+    /// the newest python the project says it runs on, if it says. linking sets it
+    pub newest: Option<(u8, u8)>,
     /// classes a check around the call rules out: `ValueError` from `a.relative_to(b)` inside
     /// `if a.is_relative_to(b):`
     pub checked: Vec<String>,
+    /// classes a check around the call rules out, that only `demonic` goes by: `IndexError`
+    /// from `xs.pop()` inside `if xs:`
+    pub guarded: Vec<String>,
     /// there are arguments, and every one, keywords too, is a literal or an ALL_CAPS constant
     pub constants: bool,
+}
+
+/// which parameter an argument is for
+#[derive(Clone, Debug, PartialEq)]
+pub enum Slot {
+    /// the nth positional argument, counted from 0
+    At(usize),
+    Keyword(String),
+    /// after a `*args`, or in a `**kwargs`
+    Unknown,
 }
 
 /// a test of what class an exception is
@@ -153,8 +220,8 @@ pub enum Node {
         statement: TextRange,
         /// not a call in the source: `x[key]` or a `with` entering and exiting
         implicit: bool,
-        /// arguments that may be functions the callee will call
-        callbacks: Vec<Expr>,
+        /// arguments that may be functions the callee will call, and where each goes
+        callbacks: Vec<(Slot, Expr)>,
     },
     /// an attribute read, which is a call if the attribute is a property
     Access {
@@ -175,10 +242,37 @@ pub enum Node {
     },
     /// `with suppress(...)`
     Suppress { classes: Vec<Expr>, body: Vec<Node> },
+    /// `with manager(...):`, where what's called may be a `@contextmanager` function. what
+    /// the body raises is raised at that function's `yield`, inside whatever try is round it
+    With { manager: Expr, body: Vec<Node> },
+    /// a `yield` statement, which is where a `@contextmanager` function's `with` body runs
+    Yield,
     /// a use of a name a `lazy import` bound, which is where the importing happens. `module`
     /// is the module's whole dotted name, not only the name it binds
     Import {
         import: Import,
+        at: TextRange,
+        statement: TextRange,
+    },
+    /// something python does that isn't a call in the source but can raise like one:
+    /// `xs[i]`, `a / b`, unpacking, `str(x)` of an object of the project's. only `demonic`
+    /// hears of these
+    Op {
+        /// what it's done to, whose class may have a method of its own for it
+        operand: Expr,
+        /// the operand's method it runs, the first of these its class has: `__getitem__`
+        methods: Vec<String>,
+        /// what it raises when the operand's class has no method for it that's known
+        raises: Vec<String>,
+        /// what the checks around it rule out, whatever the method
+        checked: Vec<String>,
+        /// how many names it unpacks into, so a tuple known to be that long can't fail
+        unpacks: Option<usize>,
+        /// the index it reads, if it's written out, so a tuple known to be that long can't
+        /// fail
+        index: Option<i64>,
+        /// how it reads: `xs[…]`, `a / b`
+        what: String,
         at: TextRange,
         statement: TextRange,
     },
@@ -202,12 +296,20 @@ pub struct Func {
     /// the enclosing function, which is the module body (function 0) at the top level
     pub parent: Option<u32>,
     pub kind: FnKind,
+    /// decorated with `@contextmanager` or `@asynccontextmanager`
+    pub manages: bool,
     pub returns: Option<Expr>,
     /// exceptions the docstring's raises section declares
     pub declared: Vec<String>,
+    /// whether the docstring has a raises section at all, if only `raises: nothing`
+    pub stated: bool,
     /// what it checks of its only parameter, if its whole body is `return` of isinstance
     /// checks of it, joined by `and`, `or` and `not`
     pub check: Option<Check>,
+    /// its named parameters in order, `self` too, and how many of them may be given by
+    /// position
+    pub params: Vec<String>,
+    pub positional: usize,
     pub locals: HashMap<String, Vec<Bind>>,
     pub body: Vec<Node>,
 }
