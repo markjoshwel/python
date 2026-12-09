@@ -23,7 +23,7 @@ ERROR_PREFIX: str = "MDW"
 
 class MeadowError(Exception):
     """
-    base class of meadow's exceptions, so one except clause catches them all
+    base class for meadow's exceptions
 
     attributes:
         `message: str`

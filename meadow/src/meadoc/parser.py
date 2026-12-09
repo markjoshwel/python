@@ -95,8 +95,8 @@ INLINE_SECTIONS: frozenset[SectionType] = frozenset(
     {SectionType.RAISES, SectionType.YIELDS, SectionType.RETURNS}
 )
 
-# order of the detail sections; returns is always the last of them.
-# preamble, body and usage are free-standing and are not ordered.
+# order of the detail sections, returns always last.
+# preamble, body and usage can go anywhere
 SECTION_ORDER: dict[SectionType, int] = {
     SectionType.ATTRIBUTES: 1,
     SectionType.ARGUMENTS: 1,

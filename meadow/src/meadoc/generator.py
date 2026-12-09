@@ -28,9 +28,9 @@ from .validator import CodeElement, MDFValidator, analyse_file, returns_value
 
 DEFAULT_TODOC_MESSAGE = "# TODOC: meadoc"
 
-# what --fix-malformed rebuilds: anything outdated, and sections out of order.
-# a missing methods or functions entry is left to you, as meadoc doesn't write
-# those
+# what --fix-malformed rebuilds: anything outdated, and sections out of order
+# (a missing methods or functions entry is left to you, as meadoc doesn't write
+# those)
 FIXABLE_CODES = (ErrorCode.OUTDATED_MDF_DOCSTRING, ErrorCode.SECTIONS_OUT_OF_ORDER)
 NOT_FIXABLE_CODES = (ErrorCode.MISSING_FUNCTION_DECLARATION,)
 

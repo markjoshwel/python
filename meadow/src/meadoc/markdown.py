@@ -557,7 +557,7 @@ class MarkdownGenerator:
         base_type = type_str.split("[")[0].strip()
         link_url: str | None = None
 
-        # check user config first (if user provides a URL, use it)
+        # a url in the configuration wins, unless it's empty
         if base_type in self.config.external_links:
             user_url = self.config.external_links[base_type]
             if user_url:  # only use if not empty
@@ -662,7 +662,7 @@ class MarkdownGenerator:
         base_type = type_str.split("[")[0].strip()
         link_url: str | None = None
 
-        # check user config first (if user provides a URL, use it)
+        # a url in the configuration wins, unless it's empty
         if base_type in self.config.external_links:
             user_url = self.config.external_links[base_type]
             if user_url:  # only use if not empty
@@ -733,7 +733,7 @@ class MarkdownGenerator:
         # clean up the type string - remove generic parameters
         base_type = type_str.split("[")[0].strip()
 
-        # check user config first (user overrides baked-in)
+        # a url in the configuration wins over the standard library's
         if base_type in self.config.external_links:
             url = self.config.external_links[base_type]
             if url:

@@ -26,7 +26,7 @@ class Cake(BaseModel):
     baking_temperature: int = 4000
 ```
 
-why another one? it's really just for me, but i think it's an okay-ish format
+why another one? it's really just for me, but I think it's an okay-ish format
 
 - it's easy and somewhat intuitive to read and write,
   especially because it's just plaintext
@@ -106,41 +106,40 @@ docstring
 
 ### rules
 
-1. a docstring starts with its preamble: one line on what the thing is or does
+1. a docstring starts with its preamble, one line on what the thing is or does
 
-2. a docstring that spans lines has its preamble on the line after the opening
-   quotes, unless you've set
-   [`multi-line-summary-on-line`](#configuration) to 1. a docstring that fits
-   on one line stays on one line
+2. if the docstring spans lines, the preamble goes on the line after the opening
+   quotes (or right after them, with
+   [`multi-line-summary-on-line`](#configuration) set to 1). a docstring that
+   fits on one line stays on one line
 
-3. a section starts with a header: its name and a colon, at the docstring's own
-   indentation. a line indented further is never a header, and neither is
-   anything inside a code block
+3. a section starts with its name and a colon, at the docstring's own
+   indentation. a line indented further, or inside a code block, is never a
+   header
 
 4. only raises, yields and returns may have something after the colon, and only
-   a single declaration in backticks: ``returns: `int` ``. so a line of prose
-   like "returns: early if already reset" is reported as missing its backticks
+   one declaration in backticks: ``returns: `int` ``
 
-5. under a header, each declaration sits one level in, wrapped in backticks.
-   everything one level further in is its description, even a line that starts
-   with a backtick
+   so "returns: early if already reset" is reported as missing its backticks
 
-6. a declaration may run over several lines as long as its backticks close, but
-   one line is preferred, as editors render multi-line ones in wildly different
-   ways
+5. declarations sit one level in, in backticks. everything one level further in
+   is its description, even a line that starts with a backtick
 
-7. the details go in the order above, so returns is always the last of them.
-   body text and usage may go before or after the details, but not in between
+6. a declaration may run over several lines, as long as its backticks close
+
+7. the details go in the order above, so returns is always last. body text and
+   usage go before or after the details, not in between
 
 8. a section appears at most once
 
-9. a preamble on its own is a whole docstring when there's nothing to declare,
-   meaning no arguments or attributes, and nothing returned or yielded. it's
-   also enough for a property, and for a small function if you've set
+9. a preamble alone is a whole docstring when there's nothing to declare: no
+   arguments or attributes, and nothing returned or yielded
+
+   it's also enough for a property, and for a small function if you've set
    [`small-function-lines`](#configuration). but once a docstring has any of
    the details, it needs all the ones that apply
 
-10. any other text is body text. a header that's close to a section name, like
+10. any other text is body text. a header close to a section name, like
     `args:`, `param:` or `throws:`, is reported as misspelled
 
 ```python
@@ -170,7 +169,7 @@ what goes in the backticks depends on the section:
   a type annotation: `` `list[str]` ``.
   listing more than one means any of them, like a union
 
-and they're checked against the code like so:
+and they're checked against the code:
 
 - incoming: every argument or attribute has to be declared, and everything
   declared has to exist
@@ -200,8 +199,8 @@ and they're checked against the code like so:
   yields is compared with what its `Iterator[...]` or `Generator[...]` yields,
   and documenting the whole iterator under returns instead is fine too
 
-meadoc goes by annotations, so where the code has none, there's nothing to
-compare, and a function without a return annotation needs no returns
+meadoc goes by annotations. where the code has none, there's nothing to
+compare, so a function without a return annotation needs no returns
 
 ### what needs a docstring
 
@@ -217,9 +216,8 @@ still checked, though
 
 > why can body text and usage go before or after the details?
 
-depending on what you're documenting, you may want to explain the details
-before going through them, or give a usage example first and a postamble after.
-whatever reads best
+depending on what you're documenting, you may want to explain before the
+details, or show usage first and say more after. whatever reads best
 
 > what about sphinx or google style docstrings?
 
@@ -229,9 +227,9 @@ broken MDF. `meadoc format` leaves them alone
 > what about fastapi, which cuts route descriptions at `\f`?
 
 put the `\f` after the preamble and body, and the sections after it. fastapi
-then shows only the text above the cut in its docs, and meadoc reads the `\f` as
-a blank line. pydantic models don't cut at `\f`, so their docstrings show in
-full
+shows only what's above it, and meadoc reads it as a blank line
+
+(pydantic models don't cut at `\f`, so theirs show in full)
 
 ```python
 @router.get("/items/{item_id}")
@@ -250,10 +248,10 @@ async def read_item(item_id: int) -> Item:
 
 > what if a declaration is really long?
 
-you _could_ split it over multiple lines, all within the same indentation
-level. but unless your function takes in dozens of arguments, a single-line
-declaration is preferred, due to much wackier differences in lsp popover
-rendering across mainstream editors
+you _could_ split the declaration into multiple lines, all within the same
+indentation level. but unless your function takes in dozens of arguments,
+a single-line declaration is preferred due to much wackier differences in
+lsp popover rendering strategies across different mainstream editors
 
 ```text
 methods:
@@ -276,9 +274,9 @@ methods:
 a docstring machine based on typing information for the
 [meadow Docstring Format](#the-meadow-docstring-format)
 
-use [uvx](https://docs.astral.sh/uv/guides/tools/) to quickly try it out, or
-pip install, pipx install, or use any other package manager to install
-`meadoc`
+use [uvx](https://docs.astral.sh/uv/guides/tools/), to quickly try it out
+
+or use pip install, pipx install, or other package managers to install `meadoc`
 
 ```text
 uvx meadoc check
@@ -287,11 +285,26 @@ uvx meadoc check
 ## commands
 
 ```text
-meadoc format [source ...]      add missing docstrings, and fix outdated ones
-meadoc check [source ...]       report docstring issues
-meadoc generate [source ...]    write a markdown api reference
-meadoc config                   print example configuration
-meadoc about                    print the documentation for the format
+usage: meadoc [-h] [--version] {format,check,generate,config,about} ...
+
+a docstring machine based on typing information for the meadow Docstring
+Format
+
+positional arguments:
+  {format,check,generate,config,about}
+                        available commands
+    format              add missing docstrings, and rebuild outdated ones with
+                        --fix-malformed
+    check               report missing, malformed and outdated docstrings
+    generate            write a markdown api reference
+    config              print where configuration is read from, or an example
+                        of it
+    about               print the documentation for the meadow Docstring
+                        Format
+
+options:
+  -h, --help            show this help message and exit
+  --version             show program's version number and exit
 ```
 
 ### meadoc format
@@ -323,9 +336,11 @@ prints what was done to each file, and exits with 0
 meadoc check [source ...]
 ```
 
-reports every docstring that's missing, malformed or outdated, per line, then
-a summary. exits with 1 if anything was reported (after any
-[ignores](#ignoring-errors)), else 0
+reports every docstring that's missing, malformed or outdated, a line each,
+then a summary
+
+exits with 1 if anything was reported (after any [ignores](#ignoring-errors)),
+else 0
 
 ### meadoc generate
 
@@ -377,8 +392,8 @@ format, check and generate all take these:
 
 - `source` \
   files or directories to look at. a directory is searched for every python
-  file in it, and with no sources, meadoc looks under the current directory
-  using the `include` patterns
+  file in it. with no sources, meadoc uses the `include` patterns from the
+  current directory
 
 - `--include PATTERN` \
   look only at files matching this, instead of the `include` patterns
@@ -445,10 +460,11 @@ project root, and .gitignore files are respected the way git does, through my
 [libsightseeing](https://github.com/markjoshwel/python/tree/main/libsightseeing)
 library
 
-the `[meadoc.format]` keys fall back to ruff's own settings when they aren't
-set, so docstrings come out the way ruff would format the code around them.
-meadoc reads `indent-width`, `format.indent-style` and `format.line-ending` from
-the first of `.ruff.toml`, `ruff.toml` or `pyproject.toml`'s `[tool.ruff]` in
+the `[meadoc.format]` keys fall back to ruff's, so docstrings match the code
+around them
+
+those are `indent-width`, `format.indent-style` and `format.line-ending`, from
+the first of `.ruff.toml`, `ruff.toml` or `[tool.ruff]` in `pyproject.toml`, in
 the project root
 
 ruff can also format the code in your usage blocks: set
@@ -548,8 +564,8 @@ covers its whole category, and names are matched without regard to case
 | MDW323 | missingIncomingSection | there's no attributes or arguments section, but there's something to declare |
 | MDW325 | missingReturnsSection | there's no returns or yields section, but something is returned or yielded |
 
-the codes not listed here are never reported, as nothing in the format can
-cause them. they're kept so that no code changes its number
+the gaps in the numbering are codes that are never reported (nothing in the
+format can cause them)
 
 ## licence
 

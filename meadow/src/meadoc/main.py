@@ -100,39 +100,39 @@ def create_parser() -> argparse.ArgumentParser:
     # format command
     format_parser = subparsers.add_parser(
         "format",
-        help="generate or update docstrings in files",
+        help="add missing docstrings, and rebuild outdated ones with --fix-malformed",
     )
     _add_common_args(format_parser)
     _ = format_parser.add_argument(
         "--fix-malformed",
         action="store_true",
-        help="fix any fixable malformed MDF docstrings automatically",
+        help="also rebuild docstrings that are outdated or out of order",
     )
     _ = format_parser.add_argument(
         "--custom-todoc-message",
         type=str,
         default="# TODOC: meadoc",
-        help="string to use for TODOC comments",
+        help="what to write in place of each description (default: '# TODOC: meadoc')",
     )
 
     # check command
     check_parser = subparsers.add_parser(
         "check",
-        help="lint files for docstring issues",
+        help="report missing, malformed and outdated docstrings",
     )
     _add_common_args(check_parser)
 
     # generate command
     generate_parser = subparsers.add_parser(
         "generate",
-        help="generate markdown api references",
+        help="write a markdown api reference",
     )
     _add_common_args(generate_parser)
     _ = generate_parser.add_argument(
         "-O",
         "--output",
         type=str,
-        help="output file path (default: stdout)",
+        help="file to write to (default: stdout)",
     )
     _ = generate_parser.add_argument(
         "-H",
@@ -141,31 +141,31 @@ def create_parser() -> argparse.ArgumentParser:
         choices=range(1, 7),
         default=None,
         metavar="N",
-        help="starting header level for api reference title (default: 2, or the config's)",
+        help="header level of the api reference title, 1 to 6 (default: 2, or the config's)",
     )
     _ = generate_parser.add_argument(
         "--no-toc",
         action="store_true",
-        help="disable table of contents generation",
+        help="leave out the table of contents",
     )
 
     # config command
     config_parser = subparsers.add_parser(
         "config",
-        help="display docs about configuration",
+        help="print where configuration is read from, or an example of it",
     )
     _ = config_parser.add_argument(
         "config_type",
         nargs="?",
         choices=["pyproject.toml", "meadoc.toml", ".meadoc.toml"],
-        help="print example configuration for the specified file type",
+        help="the file to print an example for",
     )
     _add_config_args(config_parser)
 
     # about command
     _ = subparsers.add_parser(
         "about",
-        help="display docs about the meadow Docstring Format",
+        help="print the documentation for the meadow Docstring Format",
     )
 
     return parser
@@ -183,19 +183,19 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
         "source",
         nargs="*",
         type=Path,
-        help="source files or directories to process",
+        help="files or directories to look at (default: the include patterns)",
     )
     _ = parser.add_argument(
         "--include",
         type=str,
         action="append",
-        help="glob pattern to include files",
+        help="gitignore-style pattern of files to look at, in place of the configured ones",
     )
     _ = parser.add_argument(
         "--exclude",
         type=str,
         action="append",
-        help="glob pattern to exclude files",
+        help="gitignore-style pattern of files to leave out, on top of the configured ones",
     )
     _ = parser.add_argument(
         "--ignore",
@@ -225,13 +225,13 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
         "-d",
         "--disrespect-gitignore",
         action="store_true",
-        help="disable respecting .gitignore files",
+        help="don't leave out gitignored files",
     )
     _ = parser.add_argument(
         "-p",
         "--plumbing",
         action="store_true",
-        help="output in json format for scripting",
+        help="print json, for scripting",
     )
 
 
@@ -247,13 +247,13 @@ def _add_config_args(parser: argparse.ArgumentParser) -> None:
         "--include",
         type=str,
         action="append",
-        help="set include pattern in example config",
+        help="fill in the example's include patterns",
     )
     _ = parser.add_argument(
         "--exclude",
         type=str,
         action="append",
-        help="set exclude pattern in example config",
+        help="fill in the example's exclude patterns",
     )
 
 
