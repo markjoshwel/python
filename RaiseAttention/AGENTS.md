@@ -14,7 +14,7 @@ crates/raiseattention/src/
   link.rs       what each call calls, and what that raises
   flow.rs       what gets out of each function, and so what's a finding
   report.rs     findings as text and json
-  lsp.rs        findings for an editor
+  lsp.rs        findings for an editor, and quick fixes for them
   main.rs       the command
 crates/raiseattention/knowledge/
   stdlib-3.15.pyras   mined by standardstubber, never edited by hand
@@ -153,7 +153,11 @@ it the same way on linux and run it on windows
   comprehensions and loops. a raise that guards against a bug, a parse of data the
   program wrote itself, or anything that needs an argument followed into a function,
   appending in a loop, or a module's constants, is told all the same
-- no code actions in the language server
+- the language server's quick fixes declare and ignore, but don't catch. a handler's body
+  is the person's to decide, and a bare `raise` in it lets the exception out again. a
+  statement with no line that can end in a comment we'd read, like one whose only line
+  has a `# type:` comment, gets no ignore fix, and a function whose body is on its `def`
+  line gets no declare fix
 - at `demonic`, `i < len(xs)` isn't enough for `xs[i]`, since nothing says i isn't
   negative, even when it's only ever 0 and `+= 1`. nor is a check of a value followed into
   a function it's handed to, as `path.relative_to(root)` in a closure over a walk of root

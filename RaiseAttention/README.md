@@ -75,8 +75,19 @@ files, so the command has to be installed first
 1. in zed, open the command palette and run `zed: install dev extension`
 2. pick the `editors/zed` directory of your clone
 
-findings show up as you type, and hovering a call says what it raises. if the command
-isn't on your `PATH`, tell zed where it is:
+findings show up as you type, and hovering a call says what it raises. each finding has
+quick fixes, offered as code actions:
+
+- **declare** puts what gets out in the raises of the docstring of the function it gets
+  out of, in the format the docstring is already in, or meadow's for one that's new
+- **ignore** writes `# ra: ignore[OSError] why` on its line, or adds to the ignore that's
+  there. anything else in the comment goes after it, since the ignore has to come first
+
+`why` and a docstring's `when` are for you to fill in. there's no fix that catches it,
+since what a handler does is yours to decide, and one that only raises again catches
+nothing
+
+if the command isn't on your `PATH`, tell zed where it is:
 
 ```json
 {
@@ -88,7 +99,8 @@ isn't on your `PATH`, tell zed where it is:
 }
 ```
 
-any other editor that speaks the language server protocol can run `raiseattention lsp` too
+any other editor that speaks the language server protocol can run `raiseattention lsp` too,
+quick fixes and all
 
 ## what does it tell?
 
