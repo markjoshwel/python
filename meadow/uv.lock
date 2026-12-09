@@ -331,7 +331,7 @@ wheels = [
 
 [[package]]
 name = "meadoc"
-version = "2026.12.8"
+version = "2026.12.10"
 source = { editable = "." }
 dependencies = [
     { name = "libsightseeing" },
