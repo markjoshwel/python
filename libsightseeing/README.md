@@ -42,35 +42,38 @@ there are just the two functions:
 
 ## patterns
 
-include and exclude patterns are gitignore-style, and relative to `root`:
+include and exclude patterns are gitignore-style, relative to `root`:
 
 - `*.py` matches python files anywhere
 - `src/**/*.py` matches python files anywhere under `src`
 - `src/*.py` matches python files directly in `src` only
 - `build` leaves out any file or directory called `build`
 
-leaving out `include` finds every file. leaving out `exclude` leaves out
-`.git` and `.venv`; passing your own replaces those, so add them back if you
-want them gone too.
+leave out `include` to find every file
+
+with no `exclude`, `.git` and `.venv` are left out. passing your own replaces
+those, so add them back if you still want them gone
 
 ## .gitignore
 
 with `respect_gitignore=True`, files are left out the way git would:
 
-- `.gitignore` files in `root` and below apply to what is under them
-- `.gitignore` files above `root` apply too, up to the repository root
-  (the nearest directory with a `.git`), so searching a subdirectory gives
-  the same answer as searching the whole repository would for it
-- a deeper `.gitignore` wins over a shallower one, so `!pattern` in a
-  subdirectory can bring back a file a parent ignored
-- the repository's `.git/info/exclude` applies too, below every `.gitignore`
+- `.gitignore` files in `root` and below apply to what's under them
 
-excluded and ignored directories are never walked into, so a large
-`node_modules` or `.venv` costs nothing. symlinked directories aren't followed
-either, as git doesn't follow them.
+- `.gitignore` files above `root` apply too, up to the repository root (the
+  nearest directory with a `.git`), so a subdirectory gets the same answer it
+  would in a search of the whole repository
+
+- a deeper `.gitignore` wins over a shallower one, so a `!pattern` in a
+  subdirectory brings back what a parent ignored
+
+- the repository's `.git/info/exclude` applies too, under every `.gitignore`
+
+excluded and ignored directories aren't walked into, and neither are symlinked
+ones (git doesn't follow them either)
 
 the one thing git reads that libsightseeing doesn't is your global gitignore
-(`core.excludesFile`), as that means reading git's configuration.
+(`core.excludesFile`)
 
 ## licence
 

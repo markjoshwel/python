@@ -60,15 +60,11 @@ def find_files(
     """
     find files under a directory
 
-    patterns are gitignore-style and relative to `root`: "*.py" matches
-    anywhere, "src/**/*.py" only under src, and ".venv" leaves out any file
-    or directory of that name. excluded and gitignored directories are not
-    walked into at all
+    patterns are gitignore-style and relative to `root`. excluded and
+    gitignored directories aren't walked into
 
-    .gitignore files are applied the way git does: those above `root` up to
-    the repository root count too, and a deeper one wins over a shallower
-    one, so a deeper `!pattern` can bring back what a parent ignored. the
-    repository's .git/info/exclude applies below all of them
+    .gitignore files apply the way git does, including those above `root` up
+    to the repository root, and the repository's .git/info/exclude
 
     arguments:
         `root: str | Path = "."`
