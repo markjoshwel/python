@@ -71,7 +71,7 @@ Options:
       --no-external    don't read installed packages' source
       --json           print json instead of text
       --stats          print how much of the project was resolved
-      --unplaced       list the calls it couldn't resolve, which it reports nothing for
+      --unresolved     list the calls it couldn't resolve, which it reports nothing for
       --by-root        group findings by root, which is where a handler would catch them
   -h, --help           Print help
 ```
@@ -149,10 +149,10 @@ main()
 
 ```text
 app.py:12:36: uncaught OSError, UnicodeDecodeError from path.read_text()
-    gets out through load() ← main() ← app.py itself
+    reaches load() ← main() ← app.py
 app.py:14:9: uncaught app.ConfigError, raised here
-    gets out through load() ← main() ← app.py itself
-2 places let exceptions out uncaught
+    reaches load() ← main() ← app.py
+2 uncaught exceptions
 ```
 
 an exception is reported once, on the line it starts from, and only if nothing catches
@@ -192,15 +192,15 @@ def first(names: list[str]) -> str:
 
 ```text
 pay.py:4:18: uncaught ValueError? from float()
-    gets out through mean()
+    reaches mean()
 pay.py:4:31: uncaught Unknown? from amount.strip()
     can't tell what amount is: annotate it
-    gets out through mean()
+    reaches mean()
 pay.py:5:12: uncaught ZeroDivisionError? from total / len(amounts)
-    gets out through mean()
+    reaches mean()
 pay.py:9:12: uncaught IndexError? from names[…]
-    gets out through first()
-4 places let exceptions out uncaught
+    reaches first()
+4 uncaught exceptions
 ```
 
 to clear all four: annotate `amounts: list[str]`, add `if not amounts: return 0.0`, put a
@@ -221,8 +221,8 @@ or for one file with a comment:
 
 there are three ways to settle a finding without catching it:
 
-1. declare it in the docstring of the function it gets out of, which is the last one in
-   `gets out through`. meadow, google, numpy, sphinx and epytext formats are read
+1. declare it in the docstring of the function it gets out of, which is the last one after
+   `reaches`. meadow, google, numpy, sphinx and epytext formats are read
 
    ```python
    def main() -> None:
@@ -235,7 +235,7 @@ there are three ways to settle a finding without catching it:
        """
    ```
 
-   for `app.py itself`, use the module's docstring at the top of the file
+   for the file itself (`app.py` above), use the module's docstring at the top
 
 2. ignore it on the line it starts from, or on the `def` line of the function it gets
    out of
@@ -285,7 +285,7 @@ paths = ["src/app/payments/**"]
 level = "demonic"
 ```
 
-`--unplaced` lists the calls it couldn't resolve, and `--by-root` groups the findings by
+`--unresolved` lists the calls it couldn't resolve, and `--by-root` groups the findings by
 the root they get out of. neither changes the exit code. `--json` always has both
 `findings` and `roots`
 
@@ -360,7 +360,7 @@ what it knows about what raises comes from:
 - it isn't a type checker. it follows imports, annotations, type aliases, `x = Class()`,
   `self`, return types, properties, overrides and protocols, and guesses by method name
   where that's safe. a call it can't resolve is skipped (except at `demonic`). `--stats`
-  shows how many, and `--unplaced` which ones
+  shows how many, and `--unresolved` which ones
 
 - compiled extension modules that aren't in a `.pyras` file are skipped
 

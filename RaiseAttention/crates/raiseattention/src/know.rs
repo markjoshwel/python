@@ -367,13 +367,15 @@ impl Knowledge {
         let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
 
         // a package's own file mustn't be able to silence another package's exceptions
-        let own =
-            |names: &[String]| match (package, names.iter().find(|name| !inside(package, name))) {
-                (Some(package), Some(name)) => Err(format!(
-                    "`{name}` isn't in {package}, so {package}'s knowledge can't speak for it"
-                )),
-                _ => Ok(()),
-            };
+        let own = |names: &[String]| match (
+            package,
+            names.iter().find(|name| !inside(package, name)),
+        ) {
+            (Some(package), Some(name)) => Err(format!(
+                "`{name}` isn't in `{package}`, so the file for `{package}` can't describe it. put it in your project's own .pyras file"
+            )),
+            _ => Ok(()),
+        };
 
         match word {
             "allow" | "calls" | "modules" => {
@@ -415,10 +417,10 @@ impl Knowledge {
                     .split_once(':')
                     .ok_or("expected `duck name: qualified.name`")?;
                 // a method name is anyone's
-                if let Some(package) = package {
+                if package.is_some() {
+                    let name = name.trim();
                     return Err(format!(
-                        "`{}` is any object's method, so {package}'s knowledge can't speak for it",
-                        name.trim()
+                        "skipped `{line}`: a duck line applies to every unresolved .{name}() call in your project, so a package's file can't have one"
                     ));
                 }
                 self.ducks.insert(name.trim().into(), target.trim().into());

@@ -1,9 +1,9 @@
 demonic.py:12:17: uncaught UnicodeEncodeError? from uuid.uuid5()
-    gets out through named()
+    reaches named()
 demonic.py:16:17: uncaught ValueError? from uuid.uuid1()
-    gets out through noded()
+    reaches noded()
 uuids.py:22:16: uncaught ValueError? from uuid1()
-    gets out through by_node()
+    reaches by_node()
 uuids.py:26:16: uncaught ValueError? from uuid1()
-    gets out through by_keyword()
-4 places let exceptions out uncaught
+    reaches by_keyword()
+4 uncaught exceptions

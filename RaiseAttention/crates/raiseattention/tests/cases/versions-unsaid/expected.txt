@@ -1,3 +1,3 @@
 versions.py:8:17: uncaught RuntimeError? from path.resolve()
-    gets out through loose()
-1 place lets exceptions out uncaught
+    reaches loose()
+1 uncaught exception

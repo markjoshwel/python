@@ -1,12 +1,12 @@
 grouped.py:9:17: uncaught json.JSONDecodeError from json.loads()
-    gets out through settings() ← serve()
+    reaches settings() ← serve()
 grouped.py:9:45: uncaught OSError, UnicodeDecodeError from Path().read_text()
-    gets out through settings() ← serve()
-    gets out through settings() ← show()
+    reaches settings() ← serve()
+    reaches settings() ← show()
 grouped.py:13:30: uncaught OSError, UnicodeDecodeError from Path().read_text()
-    gets out through notes() ← ping()
-    gets out through notes() ← serve()
-    gets out through notes() ← show()
+    reaches notes() ← ping()
+    reaches notes() ← serve()
+    reaches notes() ← show()
 grouped.py:33:17: uncaught OSError from Path().write_text()
-    gets out through grouped.py itself
-4 places let exceptions out uncaught
+    reaches grouped.py
+4 uncaught exceptions

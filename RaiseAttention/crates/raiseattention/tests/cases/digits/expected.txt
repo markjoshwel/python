@@ -1,23 +1,23 @@
 digits.py:13:9: uncaught ValueError, raised here
-    gets out through seconds()
+    reaches seconds()
 digits.py:19:9: uncaught ValueError, raised here
-    gets out through hours()
+    reaches hours()
 digits.py:51:33: uncaught ValueError? from int()
-    gets out through superscript()
+    reaches superscript()
 digits.py:52:9: uncaught ValueError, raised here
-    gets out through superscript()
+    reaches superscript()
 digits.py:53:12: uncaught ValueError? from int()
-    gets out through superscript()
+    reaches superscript()
 digits.py:57:12: uncaught ValueError? from float()
-    gets out through half()
+    reaches half()
 digits.py:61:12: uncaught ValueError? from float()
-    gets out through digit()
+    reaches digit()
 digits.py:67:12: uncaught ValueError? from float()
-    gets out through another()
+    reaches another()
 digits.py:74:12: uncaught ValueError? from float()
-    gets out through bound_again()
+    reaches bound_again()
 digits.py:80:16: uncaught ValueError? from float()
-    gets out through changed_inside()
-10 places let exceptions out uncaught
-calls it couldn't place:
+    reaches changed_inside()
+10 uncaught exceptions
+unresolved calls:
     digits.py:37:15: found.append()

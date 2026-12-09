@@ -180,7 +180,7 @@ belongs
 
 ```text
 store.py:88:14: uncaught OSError from path.write_bytes()
-    gets out through FolderStore.put() ← upload_image() ← put_media()
+    reaches FolderStore.put() ← upload_image() ← put_media()
 ```
 
 an exception that reaches five roots is still one finding. one that's caught on four

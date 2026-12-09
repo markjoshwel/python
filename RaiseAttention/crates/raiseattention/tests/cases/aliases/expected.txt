@@ -1,8 +1,8 @@
 aliases.py:15:13: uncaught ConnectionError, raised here
-    gets out through Connection.open() ← opened()
+    reaches Connection.open() ← opened()
 aliases.py:19:9: uncaught TimeoutError, raised here
-    gets out through Connection.read() ← by_annotation()
-    gets out through Connection.read() ← by_assignment()
-    gets out through Connection.read() ← by_statement()
+    reaches Connection.read() ← by_annotation()
+    reaches Connection.read() ← by_assignment()
+    reaches Connection.read() ← by_statement()
     and 2 more ways out
-2 places let exceptions out uncaught
+2 uncaught exceptions

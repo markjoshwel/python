@@ -16,4 +16,4 @@ aliases.py:47:1: maybe() lets 1 place out
 aliases.py:27:1: opened() lets 1 place out
     ConnectionError from 1 place
     aliases.py:15:13: uncaught ConnectionError, raised here
-2 places let exceptions out uncaught
+2 uncaught exceptions

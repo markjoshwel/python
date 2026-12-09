@@ -88,7 +88,7 @@ python3.15 -m standardstubber /path/to/Python-3.15.x -o ../../crates/raiseattent
   facts, and the `Expr` variants that are Unknown elsewhere or carry what they were
   before (`Builtin`, `Demonic`, `Either`, `Mapping`). linking acts on them only where the
   module is at `demonic`. after a change, run main's build and yours at the other three
-  levels on a real project or two and diff them, `--unplaced` and `--json` too
+  levels on a real project or two and diff them, `--unresolved` and `--json` too
 - a fact added where there wasn't one moves `strict`. one only `demonic` should go by goes
   in `fleeting`, which only `demonic`'s checks read
 
@@ -152,7 +152,7 @@ it the same way on linux and run it on windows
   `keys()` and `values()`, through `zip()`, `enumerate()` and `sorted()`.
   `list[tuple[A, B]]` is typed only at `demonic`, and a builtin's own methods,
   `lines.append()` or `", ".join()`, are resolved only there. those and call results that
-  aren't typed are most of what `check --unplaced` lists
+  aren't typed are most of what `check --unresolved` lists
 - values are followed only inside one function, through assignment, lists, sets, tuples,
   comprehensions and loops. a raise that guards against a bug, a parse of data the
   program wrote itself, or anything that needs an argument followed into a function,

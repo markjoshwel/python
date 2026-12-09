@@ -35,7 +35,7 @@ enum Command {
         stats: bool,
 
         /// list the calls it couldn't resolve, which it reports nothing for
-        #[arg(long)]
+        #[arg(long = "unresolved", alias = "unplaced")]
         unplaced: bool,
 
         /// group findings by root, which is where a handler would catch them

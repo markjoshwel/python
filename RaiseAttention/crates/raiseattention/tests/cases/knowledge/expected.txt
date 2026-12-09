@@ -1,11 +1,11 @@
 knowledge.py:12:30: uncaught RuntimeError? from Path().expanduser()
-    gets out through configured()
+    reaches configured()
 knowledge.py:16:20: uncaught OSError from os.path.realpath()
-    gets out through real()
+    reaches real()
 knowledge.py:24:12: uncaught ValueError? from parse_qs()
-    gets out through query()
+    reaches query()
 knowledge.py:32:18: uncaught OSError, UnicodeDecodeError from stdin.read()
-    gets out through piped()
+    reaches piped()
 knowledge.py:32:37: uncaught OSError, UnicodeDecodeError from sys.stdin.readline()
-    gets out through piped()
-5 places let exceptions out uncaught
+    reaches piped()
+5 uncaught exceptions

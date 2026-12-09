@@ -1,6 +1,6 @@
 routes.py:7:17: uncaught OSError, UnicodeDecodeError from path.read_text()
-    gets out through read() ← alpha()
-    gets out through read() ← zeta()
-    gets out through read() ← middle() ← kappa()
+    reaches read() ← alpha()
+    reaches read() ← zeta()
+    reaches read() ← middle() ← kappa()
     and 2 more ways out
-1 place lets exceptions out uncaught
+1 uncaught exception

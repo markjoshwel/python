@@ -343,7 +343,7 @@ impl Server {
                 Some(finding) => {
                     for way in &finding.routes {
                         text.push_str(&format!(
-                            "\n\ngets out through {}",
+                            "\n\nreaches {}",
                             report::route(&project.world, way)
                         ));
                     }
@@ -549,10 +549,7 @@ impl Project {
                             uri: uri_of(&module.path)?,
                             range,
                         },
-                        message: format!(
-                            "gets out through {}",
-                            report::named(&self.world, *function)
-                        ),
+                        message: format!("reaches {}", report::named(&self.world, *function)),
                     })
                 });
 
@@ -568,7 +565,7 @@ impl Project {
                 .as_ref()
                 .map_or(String::new(), |hint| format!("\n{hint}"));
             let message = format!(
-                "{}{hint}\ngets out through {}",
+                "{}{hint}\nreaches {}",
                 report::message(finding),
                 ways.join("\nand through ")
             );

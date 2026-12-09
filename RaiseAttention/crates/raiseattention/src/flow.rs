@@ -305,10 +305,10 @@ pub fn analyse(world: &mut World) -> Analysis {
                 .collect();
 
             let message = if ignore.bare {
-                "an ignore needs its classes: `# ra: ignore[OSError]`".into()
+                "ignore needs classes in brackets: `# ra: ignore[OSError]`".into()
             } else if !dead.is_empty() && !excused.contains(&(index, *line)) {
                 format!(
-                    "ignore[{}] stops nothing: no such exception gets out from here",
+                    "ignore[{}] is stale: nothing here raises it",
                     dead.join(", ")
                 )
             } else {
@@ -345,7 +345,7 @@ pub fn analyse(world: &mut World) -> Analysis {
                 module: function.module,
                 at: definition.def,
                 message: format!(
-                    "{} is in {whose}'s raises, but can't get out of it",
+                    "{} is in {whose}'s raises, but it never raises it",
                     dead.join(", ")
                 ),
             });

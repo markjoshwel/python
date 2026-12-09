@@ -117,7 +117,7 @@ fn diagnostics_follow_the_typing_and_hover_tells() {
     assert_eq!(diagnostics.len(), 2, "{published}");
     assert_eq!(
         diagnostics[0]["message"],
-        "uncaught OSError from open()\ngets out through main()"
+        "uncaught OSError from open()\nreaches main()"
     );
     assert_eq!(
         diagnostics[0]["range"]["start"],
@@ -142,7 +142,7 @@ fn diagnostics_follow_the_typing_and_hover_tells() {
     let hover = editor.wait_for("2");
     assert_eq!(
         hover["result"]["contents"]["value"],
-        "open() raises `OSError`\n\ngets out through main()"
+        "open() raises `OSError`\n\nreaches main()"
     );
 
     // and hovering it tells of it, not of `open()` it hangs off
@@ -153,7 +153,7 @@ fn diagnostics_follow_the_typing_and_hover_tells() {
     let hover = editor.wait_for("4");
     assert_eq!(
         hover["result"]["contents"]["value"],
-        "open().read() raises `OSError`, `UnicodeDecodeError`\n\ngets out through main()"
+        "open().read() raises `OSError`, `UnicodeDecodeError`\n\nreaches main()"
     );
 
     // catching it clears the file
@@ -167,11 +167,11 @@ fn diagnostics_follow_the_typing_and_hover_tells() {
         published["params"]["diagnostics"],
         json!([{
             "code": "UnicodeDecodeError",
-            "message": "uncaught UnicodeDecodeError from open().read()\ngets out through main()",
+            "message": "uncaught UnicodeDecodeError from open().read()\nreaches main()",
             "range": {"start": {"line": 2, "character": 25}, "end": {"line": 2, "character": 29}},
             "relatedInformation": [{
                 "location": {"uri": uri, "range": {"start": {"line": 0, "character": 4}, "end": {"line": 0, "character": 8}}},
-                "message": "gets out through main()",
+                "message": "reaches main()",
             }],
             "severity": 2,
             "source": "raiseattention",
@@ -423,7 +423,7 @@ fn settle(project: &Project, text: &str, actions: &[Value], title: &str) -> Stri
 
     let (told, passed) = project.check(&fixed);
     assert!(passed, "{told}\nafter {title:?}:\n{fixed}");
-    assert_eq!(told, "nothing gets out uncaught\n");
+    assert_eq!(told, "no uncaught exceptions\n");
     fixed
 }
 

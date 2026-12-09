@@ -10,11 +10,11 @@ grouped.py:21:1: show() lets 2 places out
     UnicodeDecodeError from 1 place
     grouped.py:9:45: uncaught OSError from Path().read_text()
     grouped.py:13:30: uncaught OSError, UnicodeDecodeError from Path().read_text()
-grouped.py:1:1: grouped.py itself lets 1 place out
+grouped.py:1:1: grouped.py lets 1 place out
     OSError from 1 place
     grouped.py:33:17: uncaught OSError from Path().write_text()
 grouped.py:29:1: ping() lets 1 place out
     OSError from 1 place
     UnicodeDecodeError from 1 place
     grouped.py:13:30: uncaught OSError, UnicodeDecodeError from Path().read_text()
-4 places let exceptions out uncaught
+4 uncaught exceptions

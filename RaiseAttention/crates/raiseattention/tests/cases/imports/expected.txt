@@ -1,5 +1,5 @@
 app/store.py:12:9: uncaught app.AppError, raised here
-    gets out through load() ← unhandled()
+    reaches load() ← unhandled()
 app/store.py:14:17: uncaught OSError, UnicodeDecodeError from path.read_text()
-    gets out through load() ← unhandled()
-2 places let exceptions out uncaught
+    reaches load() ← unhandled()
+2 uncaught exceptions
