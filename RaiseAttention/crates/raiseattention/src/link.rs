@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use ruff_text_size::TextRange;
 
-use crate::ir::{Bind, Check, Expr, FnKind, Handler, Import, Module, Node, Raised};
+use crate::ir::{Bind, Check, Expr, FnKind, Func, Handler, Import, Module, Node, Raised, Slot};
 use crate::know::{Kind, Level, kind_of, kind_of_own, kind_of_read};
 use crate::world::{OLDEST_PYTHON, World};
 
@@ -261,6 +261,8 @@ pub struct Linker<'w> {
     implementers: HashMap<ClassRef, Vec<ClassRef>>,
     /// whether a function calls one of its own parameters
     invokes: HashMap<FnRef, bool>,
+    /// the project's functions the project hands to each parameter of its own
+    handed: HashMap<(FnRef, String), BTreeSet<FnRef>>,
     /// the direct bases of every class that's been raised or caught, by name
     pub bases: HashMap<String, Vec<String>>,
     pub origins: Vec<Origin>,
@@ -293,6 +295,7 @@ impl<'w> Linker<'w> {
             subclasses: HashMap::new(),
             implementers: HashMap::new(),
             invokes: HashMap::new(),
+            handed: HashMap::new(),
             bases: HashMap::new(),
             origins: Vec::new(),
             linked: BTreeMap::new(),
@@ -358,6 +361,17 @@ impl<'w> Linker<'w> {
                 if let Some(class) = linker.class_name(FnRef { module, index: 0 }, class) {
                     linker.world.know.allow.insert(class);
                 }
+            }
+        }
+
+        for module in 0..linker.world.own as u32 {
+            let own = linker.world.modules[module as usize].clone();
+            for (index, function) in own.funcs.iter().enumerate() {
+                let scope = FnRef {
+                    module,
+                    index: index as u32,
+                };
+                linker.hand(scope, &function.body);
             }
         }
 
@@ -1032,6 +1046,211 @@ impl<'w> Linker<'w> {
         implementers
     }
 
+    /// note the project's functions handed to the project's functions and classes, by the
+    /// parameter they're handed to, so a call of that parameter, or of an attribute it's kept
+    /// in, can be followed into them
+    fn hand(&mut self, scope: FnRef, nodes: &[Node]) {
+        for node in nodes {
+            match node {
+                Node::Call {
+                    callee,
+                    callbacks,
+                    implicit: false,
+                    ..
+                } if !callbacks.is_empty() => {
+                    let Some((function, offset)) = self.receiver(scope, callee) else {
+                        continue;
+                    };
+                    for (slot, callback) in callbacks {
+                        if let Some(parameter) = self.parameter(function, offset, slot)
+                            && let Val::Func(handed) = self.eval(scope, callback)
+                            && self.own(handed)
+                        {
+                            self.handed
+                                .entry((function, parameter))
+                                .or_default()
+                                .insert(handed);
+                        }
+                    }
+                }
+                Node::Try {
+                    body,
+                    handlers,
+                    orelse,
+                    finally,
+                } => {
+                    self.hand(scope, body);
+                    for handler in handlers {
+                        self.hand(scope, &handler.body);
+                    }
+                    self.hand(scope, orelse);
+                    self.hand(scope, finally);
+                }
+                Node::Suppress { body, .. } | Node::With { body, .. } => self.hand(scope, body),
+                _ => {}
+            }
+        }
+    }
+
+    /// the function of the project's a call runs, and how many of its parameters are filled
+    /// before the arguments: one for `self` in `Store(x)`, `store.open(x)` or
+    /// `super().__init__(x)`, none in `Store.__init__(self, x)`
+    fn receiver(&mut self, scope: FnRef, callee: &Expr) -> Option<(FnRef, usize)> {
+        let (function, bound) = match self.eval(scope, callee) {
+            Val::Func(function) => {
+                let bound = match callee {
+                    Expr::Attr(base, _) => {
+                        !matches!(self.eval(scope, base), Val::Class(_) | Val::Module(_))
+                    }
+                    _ => false,
+                };
+                (function, bound)
+            }
+            Val::Class(class) => match self.find(class, "__init__") {
+                Found::Method(function) => (function, true),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        if !self.own(function) {
+            return None;
+        }
+
+        let definition =
+            &self.world.modules[function.module as usize].funcs[function.index as usize];
+        let offset = match (definition.class, definition.kind) {
+            (None, _) | (_, FnKind::Static) => 0,
+            (_, FnKind::ClassMethod) => 1,
+            _ => usize::from(bound),
+        };
+        Some((function, offset))
+    }
+
+    /// the parameter an argument is for, if it's one that's never bound to anything else
+    fn parameter(&self, function: FnRef, offset: usize, slot: &Slot) -> Option<String> {
+        let definition =
+            &self.world.modules[function.module as usize].funcs[function.index as usize];
+        let name = match slot {
+            Slot::At(at) if at + offset < definition.positional => &definition.params[at + offset],
+            Slot::Keyword(name) => definition.params.iter().skip(offset).find(|p| *p == name)?,
+            Slot::At(_) | Slot::Unknown => return None,
+        };
+        untouched(definition, name).then(|| name.clone())
+    }
+
+    /// the functions of the project's that may be what a call of a parameter, or of an
+    /// attribute that only ever keeps one, calls: the ones the project hands to it
+    fn handed_to(&mut self, scope: FnRef, callee: &Expr) -> Vec<FnRef> {
+        let kept = match callee {
+            // the parameter may be an enclosing function's
+            Expr::Name(name) => {
+                let module = self.module(scope.module);
+                let mut index = Some(scope.index);
+                let mut found = None;
+                while let Some(current) = index {
+                    let function = &module.funcs[current as usize];
+                    if function.locals.contains_key(name) {
+                        found = untouched(function, name).then(|| {
+                            let function = FnRef {
+                                module: scope.module,
+                                index: current,
+                            };
+                            (function, name.clone())
+                        });
+                        break;
+                    }
+                    index = function.parent;
+                }
+                found
+            }
+            Expr::Attr(base, name) => match self.eval(scope, base) {
+                Val::Instance(class) => self.keeps(class, name),
+                _ => None,
+            },
+            _ => None,
+        };
+
+        kept.and_then(|kept| self.handed.get(&kept))
+            .map(|handed| handed.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// the parameter an attribute keeps, if it's bound nowhere but to that parameter, as
+    /// `self._connect = connect` in `__init__`. a declaration in the class body binds nothing.
+    /// one a subclass binds too isn't only that parameter
+    fn keeps(&mut self, class: ClassRef, name: &str) -> Option<(FnRef, String)> {
+        let mut queue = VecDeque::from([class]);
+        let mut seen = HashSet::new();
+
+        while let Some(class) = queue.pop_front() {
+            if !seen.insert(class) {
+                continue;
+            }
+
+            let module = self.module(class.module);
+            let found = &module.classes[class.index as usize];
+            if found.methods.contains_key(name) {
+                return None;
+            }
+
+            if let Some(binds) = found.attrs.get(name) {
+                let mut values = binds
+                    .iter()
+                    .filter(|(_, bind)| !matches!(bind, Bind::Annot(_)));
+                let (Some((scope, Bind::Value(Expr::Name(parameter)))), None) =
+                    (values.next(), values.next())
+                else {
+                    return None;
+                };
+
+                let function = FnRef {
+                    module: class.module,
+                    index: *scope,
+                };
+                let definition = &module.funcs[function.index as usize];
+                return (untouched(definition, parameter) && !self.bound_below(class, name))
+                    .then(|| (function, parameter.clone()));
+            }
+
+            let scope = FnRef {
+                module: class.module,
+                index: found.scope,
+            };
+            for base in &found.bases {
+                if let Val::Class(base) = self.eval(scope, base) {
+                    queue.push_back(base);
+                }
+            }
+        }
+
+        None
+    }
+
+    /// whether a subclass of the project's binds an attribute of its own under the name
+    fn bound_below(&self, class: ClassRef, name: &str) -> bool {
+        let mut queue: VecDeque<ClassRef> = self
+            .subclasses
+            .get(&class)
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        let mut seen = HashSet::new();
+
+        while let Some(class) = queue.pop_front() {
+            if !seen.insert(class) {
+                continue;
+            }
+            let found = &self.world.modules[class.module as usize].classes[class.index as usize];
+            if found.attrs.contains_key(name) || found.methods.contains_key(name) {
+                return true;
+            }
+            queue.extend(self.subclasses.get(&class).into_iter().flatten());
+        }
+
+        false
+    }
+
     /// whether a function calls one of its own parameters, so runs the functions it's handed
     fn invokes(&mut self, function: FnRef) -> bool {
         fn calls(nodes: &[Node], parameters: &dyn Fn(&str) -> bool) -> bool {
@@ -1383,9 +1602,16 @@ impl<'w> Linker<'w> {
                         Val::Ext(name) => self.world.know.calls(&name),
                         _ => false,
                     };
+                    // one handed to a parameter of the project's runs where that's called, inside
+                    // whatever try is round it there
                     if calls {
-                        for callback in callbacks {
-                            if let Val::Func(function) = self.eval(scope, callback)
+                        let receiver = self.receiver(scope, callee);
+                        for (slot, callback) in callbacks {
+                            let followed = receiver.is_some_and(|(function, offset)| {
+                                self.parameter(function, offset, slot).is_some()
+                            });
+                            if !followed
+                                && let Val::Func(function) = self.eval(scope, callback)
                                 && self.own(function)
                             {
                                 targets.push(function);
@@ -1782,7 +2008,10 @@ impl<'w> Linker<'w> {
             },
 
             Val::Unknown if !implicit => {
-                if let Expr::Attr(_, method) = callee {
+                targets = self.handed_to(scope, callee);
+                if let Expr::Attr(_, method) = callee
+                    && targets.is_empty()
+                {
                     (targets, raises) = self.duck(scope, method, &known);
                 }
             }
@@ -2073,6 +2302,17 @@ impl<'w> Linker<'w> {
             _ => Vec::new(),
         }
     }
+}
+
+/// whether a name is one of a function's parameters, and never bound to anything else
+fn untouched(function: &Func, name: &str) -> bool {
+    let only = |binds: &Vec<Bind>| {
+        binds
+            .iter()
+            .all(|bind| matches!(bind, Bind::Opaque | Bind::Annot(_)))
+    };
+    function.params.iter().any(|parameter| parameter == name)
+        && function.locals.get(name).is_some_and(only)
 }
 
 fn instance(class: Val) -> Val {

@@ -169,6 +169,16 @@ pub struct Args {
     pub constants: bool,
 }
 
+/// which parameter an argument is for
+#[derive(Clone, Debug, PartialEq)]
+pub enum Slot {
+    /// the nth positional argument, counted from 0
+    At(usize),
+    Keyword(String),
+    /// after a `*args`, or in a `**kwargs`
+    Unknown,
+}
+
 /// a test of what class an exception is
 #[derive(Clone, Debug, PartialEq)]
 pub enum Check {
@@ -210,8 +220,8 @@ pub enum Node {
         statement: TextRange,
         /// not a call in the source: `x[key]` or a `with` entering and exiting
         implicit: bool,
-        /// arguments that may be functions the callee will call
-        callbacks: Vec<Expr>,
+        /// arguments that may be functions the callee will call, and where each goes
+        callbacks: Vec<(Slot, Expr)>,
     },
     /// an attribute read, which is a call if the attribute is a property
     Access {
@@ -294,6 +304,10 @@ pub struct Func {
     /// what it checks of its only parameter, if its whole body is `return` of isinstance
     /// checks of it, joined by `and`, `or` and `not`
     pub check: Option<Check>,
+    /// its named parameters in order, `self` too, and how many of them may be given by
+    /// position
+    pub params: Vec<String>,
+    pub positional: usize,
     pub locals: HashMap<String, Vec<Bind>>,
     pub body: Vec<Node>,
 }

@@ -12,7 +12,7 @@ use ruff_text_size::{Ranged, TextRange};
 use crate::docstring;
 use crate::ir::{
     Args, Bind, Check, Class, Expr, FnKind, Func, Handler, Ignore, Import, Module, Node, Raised,
-    Truth,
+    Slot, Truth,
 };
 use crate::know::Level;
 
@@ -183,6 +183,8 @@ fn func(
         returns: None,
         declared: Vec::new(),
         check: None,
+        params: Vec::new(),
+        positional: 0,
         locals: HashMap::new(),
         body: Vec::new(),
     }
@@ -704,6 +706,14 @@ impl Walker<'_> {
                     _ => self.assign(&assign.target, Bind::Annot(annotation(&assign.annotation))),
                 }
 
+                // `self._connect: Callable[[], Conn] = connect` keeps what it's given. the
+                // annotation is still what the attribute is taken to be
+                if let (ast::Expr::Attribute(_), Some(value)) =
+                    (assign.target.as_ref(), assign.value.as_deref())
+                {
+                    self.assign(&assign.target, Bind::Value(lower(value)));
+                }
+
                 // `ERRORS: tuple[type[Exception], ...] = (A, B)` is still a tuple of classes
                 if let Some(ast::Expr::Tuple(_)) = assign.value.as_deref() {
                     self.assign(
@@ -1118,8 +1128,10 @@ impl Walker<'_> {
             function.check = Some(check);
         }
 
+        function.positional = parameters.posonlyargs.len() + parameters.args.len();
         for (position, parameter) in every.enumerate() {
             let parameter = &parameter.parameter;
+            function.params.push(parameter.name.id.to_string());
 
             let bind = match (&parameter.annotation, self.class, position, kind) {
                 (_, Some(class), 0, FnKind::Plain | FnKind::Property) => Bind::SelfOf(class),
@@ -1420,15 +1432,24 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
                 }
                 visitor::walk_arguments(self, &call.arguments);
 
-                let values = call
-                    .arguments
-                    .args
-                    .iter()
-                    .chain(call.arguments.keywords.iter().map(|keyword| &keyword.value));
-                let callbacks = values
-                    .clone()
-                    .map(lower)
-                    .filter(|value| matches!(value, Expr::Name(_) | Expr::Attr(..)));
+                // what's handed in, by which parameter it's for. past a `*args`, that can't be told
+                let mut starred = false;
+                let positional = call.arguments.args.iter().enumerate().map(|(at, value)| {
+                    starred |= value.is_starred_expr();
+                    let slot = if starred { Slot::Unknown } else { Slot::At(at) };
+                    (slot, value)
+                });
+                let keywords = call.arguments.keywords.iter().map(|keyword| {
+                    let slot = keyword
+                        .arg
+                        .as_ref()
+                        .map_or(Slot::Unknown, |name| Slot::Keyword(name.id.to_string()));
+                    (slot, &keyword.value)
+                });
+                let callbacks = positional
+                    .chain(keywords)
+                    .map(|(slot, value)| (slot, lower(value)))
+                    .filter(|(_, value)| matches!(value, Expr::Name(_) | Expr::Attr(..)));
 
                 let mut args = arguments(&call.arguments);
                 args.checked = checked_call(call, &self.walker.facts);
