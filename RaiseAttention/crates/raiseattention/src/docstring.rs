@@ -109,7 +109,7 @@ fn indent(line: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::declared;
+    use super::{declared, states};
 
     #[test]
     fn meadow() {
