@@ -1,26 +1,26 @@
 seen.py:9:5: uncaught TypeError~ from TypeVar()
-    gets out through seen.py itself
+    reaches seen.py
 seen.py:18:41: uncaught json.JSONDecodeError from json.loads()
-    gets out through cast_to()
+    reaches cast_to()
 seen.py:101:18: uncaught Unknown? from value.upper()
     can't tell what value is: annotate it
-    gets out through either()
+    reaches either()
 seen.py:105:17: uncaught Unknown? from line.strip()
     can't tell what line is: annotate it
-    gets out through grown()
+    reaches grown()
 seen.py:106:12: uncaught ValueError? from int()
-    gets out through grown()
+    reaches grown()
 seen.py:107:17: uncaught Unknown? from line.lower()
     can't tell what line is: annotate it
-    gets out through grown()
+    reaches grown()
 seen.py:114:12: uncaught IndexError? from args[…]
-    gets out through emptied()
+    reaches emptied()
 seen.py:120:12: uncaught IndexError? from args[…]
-    gets out through printed()
+    reaches printed()
 seen.py:124:5: uncaught ValueError? from unpacking into first, second
-    gets out through starred()
-9 places let exceptions out uncaught
-calls it couldn't place:
+    reaches starred()
+9 uncaught exceptions
+unresolved calls:
     seen.py:101:18: value.upper()
     seen.py:105:17: line.strip()
     seen.py:107:17: line.lower()

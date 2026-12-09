@@ -1,7 +1,7 @@
 tuples.py:53:26: uncaught OSError from Path().read_text()
-    gets out through starred()
+    reaches starred()
 tuples.py:61:26: uncaught OSError, UnicodeDecodeError from Path().read_text()
-    gets out through unknown()
-tuples.py:68:29: uncaught EOFError, NotImplementedError, compression.ZstdError, lzma.LZMAError, zlib.error from ZipFile().read()
-    gets out through member()
-3 places let exceptions out uncaught
+    reaches unknown()
+tuples.py:68:29: uncaught EOFError, NotImplementedError, compression.ZstdError (python 3.14+), lzma.LZMAError, zlib.error from ZipFile().read()
+    reaches member()
+3 uncaught exceptions

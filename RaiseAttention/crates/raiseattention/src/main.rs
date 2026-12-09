@@ -21,7 +21,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// report exceptions that nothing catches on some way out of the project
+    /// report uncaught exceptions
     Check {
         #[command(flatten)]
         project: Project,
@@ -30,41 +30,40 @@ enum Command {
         #[arg(long)]
         json: bool,
 
-        /// print how much of the project was understood
+        /// print how much of the project was resolved
         #[arg(long)]
         stats: bool,
 
-        /// list the calls it couldn't place, which it says nothing about
-        #[arg(long)]
+        /// list the calls it couldn't resolve, which it reports nothing for
+        #[arg(long = "unresolved", alias = "unplaced")]
         unplaced: bool,
 
-        /// group the findings by the root they get out of, where a handler would catch them
+        /// group findings by root, which is where a handler would catch them
         #[arg(long)]
         by_root: bool,
     },
 
-    /// list what can leave each function, caught further up or not
+    /// list what each function can raise, whether or not a caller catches it
     Raises {
         #[command(flatten)]
         project: Project,
     },
 
-    /// serve editors over stdio
+    /// run the language server over stdio
     Lsp,
 }
 
 #[derive(Args)]
 struct Project {
-    /// files or directories to report on. the whole project they're in is read either way
+    /// files or directories to report on (the whole project is still read)
     #[arg(default_value = ".")]
     paths: Vec<PathBuf>,
 
-    /// how much to report, over the configuration: conditions, and maybes, and bugs, and
-    /// whatever can't be shown not to raise
+    /// how much to report, overriding the configuration
     #[arg(long, value_enum)]
     level: Option<LevelArg>,
 
-    /// which functions nothing may escape, over the configuration
+    /// which functions count as roots, overriding the configuration
     #[arg(long, value_enum)]
     roots: Option<RootsArg>,
 

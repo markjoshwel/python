@@ -173,6 +173,8 @@ typing.{ParamSpec,TypeVarTuple,NewType}: -
 random.{randint,randrange}: ValueError? unless literal
 random.choice: IndexError?
 random.{random,uniform,shuffle,seed}: -
+# a str name is encoded as utf-8, as str.encode is
+uuid.{uuid3,uuid5}: UnicodeEncodeError?
 # writing to a closed or broken stdout is left out, as it is for print
 sys.stdout.{write,flush}: -
 sys.stderr.{write,flush}: -

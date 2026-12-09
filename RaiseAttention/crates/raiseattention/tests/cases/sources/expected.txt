@@ -1,18 +1,18 @@
 app.py:14:12: uncaught TimeoutError from fetch()
-    gets out through fetched()
+    reaches fetched()
 app.py:24:5: uncaught scanner.ScanError from scan()
-    gets out through scanned()
+    reaches scanned()
 app.py:29:5: uncaught scanner.ScanError from peek()
-    gets out through peeked()
+    reaches peeked()
 app.py:34:17: uncaught json.JSONDecodeError from json.loads()
-    gets out through parsed()
+    reaches parsed()
 app.py:39:17: uncaught OSError, UnicodeDecodeError from path.read_text()
-    gets out through read()
-installed/Lib/site-packages/fetcher/raises.pyras:5:1: `json.loads` isn't in fetcher, so fetcher's knowledge can't speak for it
-installed/Lib/site-packages/fetcher/raises.pyras:6:1: `json.JSONDecodeError` isn't in fetcher, so fetcher's knowledge can't speak for it
+    reaches read()
+installed/Lib/site-packages/fetcher/raises.pyras:5:1: `json.loads` isn't in `fetcher`, so the file for `fetcher` can't describe it. put it in your project's own .pyras file
+installed/Lib/site-packages/fetcher/raises.pyras:6:1: `json.JSONDecodeError` isn't in `fetcher`, so the file for `fetcher` can't describe it. put it in your project's own .pyras file
 installed/Lib/site-packages/fetcher-raises/fetcher.pyras:4:1: can't read `fetcher.open OSError`
-installed/Lib/site-packages/scanner-raises/scanner.pyras:4:1: `read_text` is any object's method, so scanner's knowledge can't speak for it
+installed/Lib/site-packages/scanner-raises/scanner.pyras:4:1: skipped `duck read_text: scanner.peek`: a duck line applies to every unresolved .read_text() call in your project, so a package's file can't have one
 pyproject.toml:5:1: `missing/*.pyras` in knowledge matches no file
-5 places let exceptions out uncaught
-4 lines of knowledge were left out
+5 uncaught exceptions
+4 .pyras lines skipped
 1 knowledge glob matches no file

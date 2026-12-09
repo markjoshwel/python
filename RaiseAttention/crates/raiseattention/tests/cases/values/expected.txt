@@ -1,5 +1,5 @@
 values.py:18:5: uncaught struct.error, raised here
-    gets out through known_lowercase()
+    reaches known_lowercase()
 values.py:22:5: uncaught values.error, raised here
-    gets out through own_lowercase()
-2 places let exceptions out uncaught
+    reaches own_lowercase()
+2 uncaught exceptions

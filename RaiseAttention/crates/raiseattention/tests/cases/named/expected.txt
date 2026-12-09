@@ -1,0 +1,7 @@
+named.py:14:17: uncaught ValueError? from path.with_name()
+    reaches partial()
+named.py:18:17: uncaught ValueError? from path.with_name()
+    reaches hidden()
+named.py:22:17: uncaught ValueError? from path.with_suffix()
+    reaches suffixed()
+3 uncaught exceptions

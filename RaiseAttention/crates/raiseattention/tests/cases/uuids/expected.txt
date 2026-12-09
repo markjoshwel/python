@@ -1,0 +1,9 @@
+demonic.py:12:17: uncaught UnicodeEncodeError? from uuid.uuid5()
+    reaches named()
+demonic.py:16:17: uncaught ValueError? from uuid.uuid1()
+    reaches noded()
+uuids.py:22:16: uncaught ValueError? from uuid1()
+    reaches by_node()
+uuids.py:26:16: uncaught ValueError? from uuid1()
+    reaches by_keyword()
+4 uncaught exceptions

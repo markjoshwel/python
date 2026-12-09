@@ -1,0 +1,11 @@
+withs.py:30:27: uncaught UnicodeDecodeError from log.read()
+    reaches many_lines()
+withs.py:35:23: uncaught OSError from open()
+    reaches only_what_it_names()
+withs.py:35:41: uncaught OSError, UnicodeDecodeError from open().read()
+    reaches only_what_it_names()
+withs.py:41:11: uncaught sqlite3.Error from store.execute()
+    reaches not_after_it()
+withs.py:45:34: ignore[KeyError] is stale: nothing here raises it
+4 uncaught exceptions
+1 stale ignore or raises entry

@@ -1,24 +1,24 @@
 silencers.py:8:21: uncaught UnicodeDecodeError from path.read_text()
-    gets out through caught()
+    reaches caught()
 silencers.py:18:10: uncaught OSError from path.unlink()
-    gets out through raises() ← at_the_call()
+    reaches raises() ← at_the_call()
 silencers.py:30:10: uncaught OSError from path.touch()
-    gets out through misspelt()
+    reaches misspelt()
 silencers.py:98:17: uncaught OSError from path.resolve()
-    gets out through chained()
+    reaches chained()
 silencers.py:98:38: uncaught OSError, UnicodeDecodeError from path.resolve().read_text()
-    gets out through chained()
+    reaches chained()
 silencers.py:115:10: uncaught OSError, UnicodeDecodeError from path.resolve().read_text()
-    gets out through chain_ignored_above()
-silencers.py:8:34: ignore[OSError] stops nothing: no such exception gets out from here
-silencers.py:14:19: ignore[ValueError] stops nothing: no such exception gets out from here
-silencers.py:22:19: ignore[OSError] stops nothing: no such exception gets out from here
-silencers.py:30:19: ignore[OSErorr] stops nothing: no such exception gets out from here
-silencers.py:34:30: ignore[KeyError] stops nothing: no such exception gets out from here
-silencers.py:37:5: ValueError is in documented()'s raises, but can't get out of it
-silencers.py:79:23: ignore[OSError] stops nothing: no such exception gets out from here
-silencers.py:114:36: ignore[UnicodeDecodeError] stops nothing: no such exception gets out from here
-6 places let exceptions out uncaught
-8 silencers need fixing
-calls it couldn't place:
+    reaches chain_ignored_above()
+silencers.py:8:34: ignore[OSError] is stale: nothing here raises it
+silencers.py:14:19: ignore[ValueError] is stale: nothing here raises it
+silencers.py:22:19: ignore[OSError] is stale: nothing here raises it
+silencers.py:30:19: ignore[OSErorr] is stale: nothing here raises it
+silencers.py:34:30: ignore[KeyError] is stale: nothing here raises it
+silencers.py:37:5: ValueError is in documented()'s raises, but it never raises it
+silencers.py:79:23: ignore[OSError] is stale: nothing here raises it
+silencers.py:114:36: ignore[UnicodeDecodeError] is stale: nothing here raises it
+6 uncaught exceptions
+8 stale ignores or raises entries
+unresolved calls:
     silencers.py:92:11: thing.fetch()

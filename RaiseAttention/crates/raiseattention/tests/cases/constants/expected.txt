@@ -1,5 +1,5 @@
 constants.py:15:21: uncaught ValueError from ipaddress.ip_address()
-    gets out through given()
+    reaches given()
 constants.py:16:20: uncaught ValueError? from datetime.date()
-    gets out through given()
-2 places let exceptions out uncaught
+    reaches given()
+2 uncaught exceptions

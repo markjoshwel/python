@@ -1,49 +1,49 @@
 operations.py:7:11: uncaught ZeroDivisionError? from a / b
-    gets out through divided()
+    reaches divided()
 operations.py:7:18: uncaught ZeroDivisionError? from a // b
-    gets out through divided()
+    reaches divided()
 operations.py:7:26: uncaught ZeroDivisionError? from a % b
-    gets out through divided()
+    reaches divided()
 operations.py:7:33: uncaught ZeroDivisionError? from divmod(a, b)
-    gets out through divided()
+    reaches divided()
 operations.py:16:11: uncaught IndexError? from xs[…]
-    gets out through indexed()
+    reaches indexed()
 operations.py:16:18: uncaught KeyError? from table[…]
-    gets out through indexed()
+    reaches indexed()
 operations.py:16:39: uncaught IndexError?, KeyError? from anything[…]
-    gets out through indexed()
+    reaches indexed()
 operations.py:22:5: uncaught IndexError? from xs[…] =
-    gets out through stored()
+    reaches stored()
 operations.py:24:5: uncaught KeyError? from table[…]
-    gets out through stored()
+    reaches stored()
 operations.py:25:9: uncaught KeyError? from del table[…]
-    gets out through stored()
+    reaches stored()
 operations.py:29:5: uncaught ValueError? from unpacking into a, b
-    gets out through unpacked()
+    reaches unpacked()
 operations.py:30:5: uncaught ValueError? from unpacking into first, *rest
-    gets out through unpacked()
+    reaches unpacked()
 operations.py:42:8: uncaught IndexError? from xs.pop()
-    gets out through methods()
+    reaches methods()
 operations.py:43:8: uncaught ValueError? from xs.remove()
-    gets out through methods()
+    reaches methods()
 operations.py:44:10: uncaught KeyError? from seen.remove()
-    gets out through methods()
+    reaches methods()
 operations.py:45:14: uncaught ValueError? from xs.index()
-    gets out through methods()
+    reaches methods()
 operations.py:45:33: uncaught KeyError? from table.pop()
-    gets out through methods()
+    reaches methods()
 operations.py:45:44: uncaught StopIteration? from next()
-    gets out through methods()
+    reaches methods()
 operations.py:45:60: uncaught ValueError? from chr()
-    gets out through methods()
+    reaches methods()
 operations.py:46:16: uncaught UnicodeEncodeError? from word.encode()
-    gets out through methods()
+    reaches methods()
 operations.py:46:31: uncaught UnicodeDecodeError? from data.decode()
-    gets out through methods()
+    reaches methods()
 operations.py:58:13: uncaught LookupError, raised here
-    gets out through Grid.__getitem__() ← dunders()
+    reaches Grid.__getitem__() ← dunders()
 operations.py:63:13: uncaught RuntimeError, raised here
-    gets out through Grid.__str__() ← dunders()
+    reaches Grid.__str__() ← dunders()
 operations.py:80:5: uncaught AssertionError~ from assert
-    gets out through asserted()
-24 places let exceptions out uncaught
+    reaches asserted()
+24 uncaught exceptions

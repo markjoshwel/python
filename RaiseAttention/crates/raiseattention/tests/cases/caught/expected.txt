@@ -1,3 +1,3 @@
 leaf.py:23:11: uncaught ValueError from int()
-    gets out through main() ← leaf.py itself
-1 place lets exceptions out uncaught
+    reaches main() ← leaf.py
+1 uncaught exception

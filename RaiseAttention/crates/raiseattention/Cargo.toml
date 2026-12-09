@@ -1,6 +1,6 @@
 [package]
 name = "raiseattention"
-version = "2026.12.9-beta.3"
+version = "2026.12.10"
 edition = "2024"
 rust-version = "1.98"
 description = "where haven't you caught your exceptions? an uncaught exception checker for python"

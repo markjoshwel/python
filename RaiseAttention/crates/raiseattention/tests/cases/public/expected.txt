@@ -1,3 +1,3 @@
 library.py:7:17: uncaught OSError, UnicodeDecodeError from path.read_text()
-    gets out through read()
-1 place lets exceptions out uncaught
+    reaches read()
+1 uncaught exception

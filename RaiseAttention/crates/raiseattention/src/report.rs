@@ -47,19 +47,35 @@ pub fn marked(escaped: &Escaped) -> String {
     format!("{}{mark}", escaped.class)
 }
 
+/// a function as a line that already starts with its file names it: the module's own
+/// body is `<module>`, as a traceback has it
+fn listed(world: &World, function: FnRef) -> String {
+    match function.index {
+        0 => "<module>".into(),
+        _ => named(world, function),
+    }
+}
+
 /// a function as a message names it
 pub fn named(world: &World, function: FnRef) -> String {
     let module = &world.modules[function.module as usize];
 
     match function.index {
-        0 => format!("{} itself", relative(world, module)),
+        0 => relative(world, module),
         index => format!("{}()", module.funcs[index as usize].qualname),
     }
 }
 
 /// what a finding says, without where
 pub fn message(finding: &Finding) -> String {
-    let classes: Vec<String> = finding.classes.iter().map(marked).collect();
+    let classes: Vec<String> = finding
+        .classes
+        .iter()
+        .map(|escaped| match finding.origin.since.get(&escaped.class) {
+            Some((major, minor)) => format!("{} (python {major}.{minor}+)", marked(escaped)),
+            None => marked(escaped),
+        })
+        .collect();
     let classes = classes.join(", ");
 
     match finding.origin.what.as_str() {
@@ -68,7 +84,7 @@ pub fn message(finding: &Finding) -> String {
     }
 }
 
-/// one way out, read from the origin up: `load() ← main() ← cli.py itself`
+/// one way out, read from the origin up: `load() ← main() ← cli.py`
 ///
 /// a long one keeps its two ends, which are where a handler would go
 pub fn route(world: &World, route: &[FnRef]) -> String {
@@ -110,7 +126,7 @@ pub fn text(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) -> 
         }
 
         for way in finding.routes.iter().take(ROUTES) {
-            let _ = writeln!(out, "    gets out through {}", route(world, way));
+            let _ = writeln!(out, "    reaches {}", route(world, way));
         }
         if finding.routes.len() > ROUTES {
             let _ = writeln!(
@@ -195,13 +211,13 @@ pub fn by_root(world: &World, analysis: &Analysis, stats: bool, unplaced: bool) 
         let _ = match root.findings.len() {
             1 => writeln!(
                 out,
-                "{path}:{line}:1: {} lets 1 place out",
-                named(world, root.function)
+                "{path}:{line}:1: {}: 1 uncaught exception",
+                listed(world, root.function)
             ),
             places => writeln!(
                 out,
-                "{path}:{line}:1: {} lets {places} places out",
-                named(world, root.function)
+                "{path}:{line}:1: {}: {places} uncaught exceptions",
+                listed(world, root.function)
             ),
         };
 
@@ -258,14 +274,14 @@ fn after(world: &World, analysis: &Analysis, stats: bool, unplaced: bool, out: &
 
     let places = analysis.findings.len();
     let _ = match places {
-        0 => writeln!(out, "nothing gets out uncaught"),
-        1 => writeln!(out, "1 place lets exceptions out uncaught"),
-        places => writeln!(out, "{places} places let exceptions out uncaught"),
+        0 => writeln!(out, "no uncaught exceptions"),
+        1 => writeln!(out, "1 uncaught exception"),
+        places => writeln!(out, "{places} uncaught exceptions"),
     };
     let _ = match analysis.complaints.len() {
         0 => Ok(()),
-        1 => writeln!(out, "1 silencer needs fixing"),
-        silencers => writeln!(out, "{silencers} silencers need fixing"),
+        1 => writeln!(out, "1 stale ignore or raises entry"),
+        silencers => writeln!(out, "{silencers} stale ignores or raises entries"),
     };
     let globs = world
         .unlearnt
@@ -274,8 +290,8 @@ fn after(world: &World, analysis: &Analysis, stats: bool, unplaced: bool, out: &
         .count();
     let _ = match world.unlearnt.len() - globs {
         0 => Ok(()),
-        1 => writeln!(out, "1 line of knowledge was left out"),
-        lines => writeln!(out, "{lines} lines of knowledge were left out"),
+        1 => writeln!(out, "1 .pyras line skipped"),
+        lines => writeln!(out, "{lines} .pyras lines skipped"),
     };
     let _ = match globs {
         0 => Ok(()),
@@ -291,15 +307,22 @@ fn after(world: &World, analysis: &Analysis, stats: bool, unplaced: bool, out: &
             calls,
             calls_placed,
         } = analysis.stats;
+        let plural = |count: usize, one: &str, many: &str| match count {
+            1 => format!("1 {one}"),
+            count => format!("{count} {many}"),
+        };
         let _ = writeln!(
             out,
-            "{files} files, {functions} functions, {calls_placed} of {calls} calls placed, {installed} installed modules read"
+            "{}, {}, {calls_placed} of {calls} calls resolved, {} read",
+            plural(files, "file", "files"),
+            plural(functions, "function", "functions"),
+            plural(installed, "installed module", "installed modules"),
         );
     }
 
     // indented, so nothing that reads `path:line:column:` lines takes them for findings
     if unplaced && !analysis.unplaced.is_empty() {
-        let _ = writeln!(out, "calls it couldn't place:");
+        let _ = writeln!(out, "unresolved calls:");
         for call in &analysis.unplaced {
             let module = &world.modules[call.module as usize];
             let (line, column) = module.position(call.at.start().to_u32());
@@ -507,7 +530,7 @@ pub fn raises(world: &World, analysis: &Analysis, wanted: &dyn Fn(&Path) -> bool
             out,
             "{}:{line}: {}: {}",
             relative(world, module),
-            named(world, *function),
+            listed(world, *function),
             classes.join(", ")
         );
     }

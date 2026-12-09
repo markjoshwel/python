@@ -1,5 +1,5 @@
 app.py:14:14: uncaught keys.EmptyError from Client().fetch()
-    gets out through uncaught()
+    reaches uncaught()
 app.py:19:12: uncaught keys.EmptyError from Bulk().fetch_all()
-    gets out through said_and_raised()
-2 places let exceptions out uncaught
+    reaches said_and_raised()
+2 uncaught exceptions

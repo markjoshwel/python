@@ -36,6 +36,7 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         )],
         classes: Vec::new(),
         handled: Vec::new(),
+        withs: Vec::new(),
         current: 0,
         class: None,
         caught: Vec::new(),
@@ -105,9 +106,19 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         funcs: walker.funcs,
         classes: walker.classes,
         ignores: BTreeMap::new(),
+        withs: Vec::new(),
         level: None,
         handled: walker.handled,
     };
+    module.withs = walker
+        .withs
+        .iter()
+        .map(|(header, whole)| {
+            let first = module.line(header.start().to_u32());
+            let last = module.line(header.end().to_u32().saturating_sub(1));
+            (first..=last.max(first), *whole)
+        })
+        .collect();
 
     for token in parsed
         .tokens()
@@ -199,6 +210,8 @@ struct Walker<'a> {
     funcs: Vec<Func>,
     classes: Vec<Class>,
     handled: Vec<Expr>,
+    /// every `with`: its header, and all of it
+    withs: Vec<(TextRange, TextRange)>,
     /// the function whose body is being walked
     current: u32,
     /// the class whose body is being walked, if we're directly in one
@@ -1225,6 +1238,12 @@ impl Walker<'_> {
     }
 
     fn with(&mut self, stmt: &ast::StmtWith, out: &mut Vec<Node>) {
+        // the header runs to the end of what it enters
+        if let Some(last) = stmt.items.last() {
+            let header = TextRange::new(stmt.range().start(), last.range().end());
+            self.withs.push((header, stmt.range()));
+        }
+
         let mut suppressed = None;
         let mut managers = Vec::new();
 
@@ -1455,6 +1474,7 @@ impl<'ast> Visitor<'ast> for Expressions<'_, '_> {
 
                 let mut args = arguments(&call.arguments);
                 args.checked = checked_call(call, &self.walker.facts);
+                args.ascii = ascii_encoder(call);
                 if !self.walker.external {
                     args.guarded = guarded_call(call, &self.walker.known());
                     self.dunders(call);
@@ -1817,8 +1837,8 @@ enum Fact {
     InRange(String, String),
     /// a key of the second, from going over it: `for key in table`
     Key(String, String),
-    /// text that's all decimal digits, which `int()` reads. `isdigit()` isn't enough: `²` is
-    /// a digit, and not one `int()` reads
+    /// text that's all decimal digits, which `float()` and `int()` read. `isdigit()` isn't
+    /// enough: `²` is a digit, and not one either reads
     Decimal(String),
 }
 
@@ -2601,7 +2621,7 @@ fn checked_call(call: &ast::ExprCall, facts: &[Fact]) -> Vec<String> {
         {
             filled(values, facts)
         }
-        _ => false,
+        _ => parses(call, facts),
     };
 
     match ruled_out {
@@ -2757,15 +2777,25 @@ fn nonzero(divisor: &ast::Expr, facts: &[Fact]) -> bool {
     }
 }
 
+/// whether `float(text)` or `int(text)` can't fail to parse what it's given, as a check of
+/// `text.isdecimal()` says. `int()` also refuses more digits than python's limit, 4300
+/// unless it's set otherwise: that's a limit on what's spent, left out as MemoryError is
+fn parses(call: &ast::ExprCall, facts: &[Fact]) -> bool {
+    let (ast::Expr::Name(name), [value]) = (call.func.as_ref(), &call.arguments.args[..]) else {
+        return false;
+    };
+    let Some(value) = text(value).filter(|_| call.arguments.keywords.is_empty()) else {
+        return false;
+    };
+
+    matches!(name.id.as_str(), "float" | "int") && facts.contains(&Fact::Decimal(value))
+}
+
 /// what the checks around a method call rule out, for `demonic`: `xs.pop()` inside
 /// `if xs:`, `xs.remove(x)` inside `if x in xs:`
 fn guarded_call(call: &ast::ExprCall, facts: &[Fact]) -> Vec<String> {
-    // `int(text)` inside `if text.isdecimal():`
-    if let (ast::Expr::Name(name), [value]) = (call.func.as_ref(), &call.arguments.args[..])
-        && name.id.as_str() == "int"
-        && call.arguments.keywords.is_empty()
-        && text(value).is_some_and(|value| facts.contains(&Fact::Decimal(value)))
-    {
+    // a check undone later in the block still holds up to there
+    if parses(call, facts) {
         return vec!["ValueError".into()];
     }
 
@@ -3389,7 +3419,106 @@ fn arguments(arguments: &ast::Arguments) -> Args {
                 .keywords
                 .iter()
                 .all(|keyword| keyword.arg.is_some() && constant(&keyword.value)),
+        ascii: None,
     }
+}
+
+/// what made the bytes a `.decode()` is of, when that's all they are and the codec reads
+/// ASCII as itself: the encoder in `b64encode(data).rstrip(b"=")[:8].decode("ascii")`, given
+/// nothing that changes its alphabet. stripping and slicing keep a part of what was there,
+/// and a replace puts in only what it's given
+fn ascii_encoder(call: &ast::ExprCall) -> Option<Expr> {
+    const CODECS: &[&str] = &[
+        "ascii",
+        "us_ascii",
+        "utf_8",
+        "utf8",
+        "u8",
+        "utf",
+        "latin_1",
+        "latin1",
+        "latin",
+        "l1",
+        "iso_8859_1",
+        "iso8859_1",
+    ];
+    let plain = |arguments: &ast::Arguments, most: usize, keywords: &[&str]| {
+        arguments.args.len() <= most
+            && !arguments.args.iter().any(ast::Expr::is_starred_expr)
+            && arguments.keywords.iter().all(|keyword| {
+                keyword
+                    .arg
+                    .as_ref()
+                    .is_some_and(|name| keywords.contains(&name.as_str()))
+            })
+    };
+    let ascii = |expression: &ast::Expr| matches!(expression, ast::Expr::BytesLiteral(bytes) if bytes.value.bytes().all(|byte| byte.is_ascii()));
+
+    let ast::Expr::Attribute(decode) = call.func.as_ref() else {
+        return None;
+    };
+    if decode.attr.id.as_str() != "decode" || !plain(&call.arguments, 2, &["encoding", "errors"]) {
+        return None;
+    }
+    let codec = call.arguments.args.first().or_else(|| {
+        call.arguments
+            .keywords
+            .iter()
+            .find(|keyword| {
+                keyword
+                    .arg
+                    .as_ref()
+                    .is_some_and(|name| name.as_str() == "encoding")
+            })
+            .map(|keyword| &keyword.value)
+    });
+    match codec {
+        None => {}
+        Some(ast::Expr::StringLiteral(name)) => {
+            let name = name.value.to_str().to_lowercase().replace(['-', ' '], "_");
+            if !CODECS.contains(&name.as_str()) {
+                return None;
+            }
+        }
+        Some(_) => return None,
+    }
+
+    let mut value = decode.value.as_ref();
+    loop {
+        value = match value {
+            ast::Expr::Subscript(subscript) if subscript.slice.is_slice_expr() => &subscript.value,
+            ast::Expr::Call(inner) => match inner.func.as_ref() {
+                ast::Expr::Attribute(method)
+                    if matches!(method.attr.id.as_str(), "strip" | "lstrip" | "rstrip")
+                        && plain(&inner.arguments, 1, &[]) =>
+                {
+                    &method.value
+                }
+                ast::Expr::Attribute(method)
+                    if method.attr.id.as_str() == "replace"
+                        && plain(&inner.arguments, 3, &["count"])
+                        && inner.arguments.args.get(1).is_some_and(ascii) =>
+                {
+                    &method.value
+                }
+                _ => break,
+            },
+            _ => return None,
+        };
+    }
+
+    let ast::Expr::Call(encoder) = value else {
+        return None;
+    };
+    let callee = lower(&encoder.func);
+    // b85encode and z85encode take pad second, where the others take their alphabet
+    let most = match callee.last() {
+        Some("b85encode" | "z85encode") => 2,
+        _ => 1,
+    };
+    // and none of `altchars`, `sep` or `alphabet`, which can be anything
+    let keywords = ["padded", "wrapcol", "pad", "foldspaces", "adobe", "newline"];
+    plain(&encoder.arguments, most, &keywords).then_some(callee)
 }
 
 /// a constant written out in the source

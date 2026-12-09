@@ -1,10 +1,10 @@
 main.py:34:12: uncaught ImportError~ from the lazy import of yaml
-    gets out through parse()
+    reaches parse()
 main.py:53:12: uncaught ImportError~ from the lazy import of yaml
-    gets out through tolerant()
+    reaches tolerant()
 main.py:59:17: uncaught json.JSONDecodeError from json.loads()
-    gets out through decode()
+    reaches decode()
 settings.py:5:29: uncaught OSError, UnicodeDecodeError from Path().read_text()
-    gets out through settings.py itself
-    gets out through settings.py itself ← show()
-4 places let exceptions out uncaught
+    reaches settings.py
+    reaches settings.py ← show()
+4 uncaught exceptions

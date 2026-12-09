@@ -1,19 +1,19 @@
 managers.py:14:20: uncaught sqlite3.OperationalError from sqlite3.connect()
-    gets out through connection() ← read()
+    reaches connection() ← read()
 managers.py:18:9: uncaught managers.StoreUnavailable, raised here
-    gets out through connection() ← read()
+    reaches connection() ← read()
 managers.py:25:20: uncaught sqlite3.OperationalError from sqlite3.connect()
-    gets out through quiet() ← both()
-    gets out through quiet() ← hushed()
+    reaches quiet() ← both()
+    reaches quiet() ← hushed()
 managers.py:37:9: uncaught managers.StoreUnavailable, raised here
-    gets out through loose() ← both()
-    gets out through loose() ← unguarded()
+    reaches loose() ← both()
+    reaches loose() ← unguarded()
 managers.py:44:24: uncaught sqlite3.OperationalError from sqlite3.connect()
-    gets out through Store._connection() ← Store.read()
+    reaches Store._connection() ← Store.read()
 managers.py:48:13: uncaught managers.StoreUnavailable, raised here
-    gets out through Store._connection() ← Store.read()
+    reaches Store._connection() ← Store.read()
 managers.py:61:14: uncaught sqlite3.Error from conn.execute()
-    gets out through read()
+    reaches read()
 managers.py:71:14: uncaught sqlite3.Error from conn.execute()
-    gets out through unguarded()
-8 places let exceptions out uncaught
+    reaches unguarded()
+8 uncaught exceptions

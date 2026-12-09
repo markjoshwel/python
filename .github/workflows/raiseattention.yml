@@ -146,4 +146,4 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/out.txt"
           test "$code" -eq 1
-          tr -d '\r' < "$RUNNER_TEMP/out.txt" | grep -qx '1 place lets exceptions out uncaught'
+          tr -d '\r' < "$RUNNER_TEMP/out.txt" | grep -qx '1 uncaught exception'

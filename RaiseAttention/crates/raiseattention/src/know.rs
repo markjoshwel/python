@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ir::{Args, Truth};
 
-/// whose fault an exception is, which decides who gets told about it
+/// the kind of an exception, which decides the level it's reported at
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -154,6 +154,8 @@ pub enum Guard {
     Unless(String),
     /// not with this many positional arguments or more: `next(it, default)`
     UnlessCount(u8),
+    /// only with this many positional arguments or more: `uuid1(node)`
+    IfCount(u8),
     /// not when the first argument is a literal, or an ALL_CAPS constant
     UnlessLiteral,
     /// not when the first argument is a number
@@ -189,6 +191,7 @@ impl Raise {
             Guard::IfOutside => args.outside,
             Guard::Unless(name) => keyword(name) != Some(Truth::True),
             Guard::UnlessCount(count) => args.positional < *count && keyword("default").is_none(),
+            Guard::IfCount(count) => args.positional >= *count,
             Guard::UnlessLiteral => !args.literal,
             Guard::UnlessNumeric => !args.numeric && args.positional > 0,
             Guard::UnlessMemory => !args.memory,
@@ -364,13 +367,15 @@ impl Knowledge {
         let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
 
         // a package's own file mustn't be able to silence another package's exceptions
-        let own =
-            |names: &[String]| match (package, names.iter().find(|name| !inside(package, name))) {
-                (Some(package), Some(name)) => Err(format!(
-                    "`{name}` isn't in {package}, so {package}'s knowledge can't speak for it"
-                )),
-                _ => Ok(()),
-            };
+        let own = |names: &[String]| match (
+            package,
+            names.iter().find(|name| !inside(package, name)),
+        ) {
+            (Some(package), Some(name)) => Err(format!(
+                "`{name}` isn't in `{package}`, so the file for `{package}` can't describe it. put it in your project's own .pyras file"
+            )),
+            _ => Ok(()),
+        };
 
         match word {
             "allow" | "calls" | "modules" => {
@@ -412,10 +417,10 @@ impl Knowledge {
                     .split_once(':')
                     .ok_or("expected `duck name: qualified.name`")?;
                 // a method name is anyone's
-                if let Some(package) = package {
+                if package.is_some() {
+                    let name = name.trim();
                     return Err(format!(
-                        "`{}` is any object's method, so {package}'s knowledge can't speak for it",
-                        name.trim()
+                        "skipped `{line}`: a duck line applies to every unresolved .{name}() call in your project, so a package's file can't have one"
                     ));
                 }
                 self.ducks.insert(name.trim().into(), target.trim().into());
@@ -604,7 +609,10 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
 
             guards.push(match (word, value) {
                 ("if", "outside") => Guard::IfOutside,
-                ("if", name) => Guard::If(name.into()),
+                ("if", value) => match value.parse() {
+                    Ok(count) => Guard::IfCount(count),
+                    Err(_) => Guard::If(value.into()),
+                },
                 ("unless", "literal") => Guard::UnlessLiteral,
                 ("unless", "numeric") => Guard::UnlessNumeric,
                 ("unless", "memory") => Guard::UnlessMemory,
@@ -729,7 +737,9 @@ mod tests {
 
     #[test]
     fn guards_read_the_arguments() {
-        let raises = parse_raises("CalledProcessError if check, StopIteration unless 2").unwrap();
+        let raises =
+            parse_raises("CalledProcessError if check, StopIteration unless 2, ValueError if 1")
+                .unwrap();
         let checked = Args {
             keywords: vec![("check".into(), Truth::True)],
             ..Args::default()
@@ -751,6 +761,8 @@ mod tests {
             ..Args::default()
         }));
         assert!(!raises[1].applies(&defaulted));
+        assert!(raises[2].applies(&defaulted));
+        assert!(!raises[2].applies(&Args::default()));
     }
 
     #[test]

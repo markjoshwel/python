@@ -5,6 +5,7 @@
 //! module's skeleton only changes when its own source does
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
 use ruff_text_size::TextRange;
@@ -167,6 +168,10 @@ pub struct Args {
     pub guarded: Vec<String>,
     /// there are arguments, and every one, keywords too, is a literal or an ALL_CAPS constant
     pub constants: bool,
+    /// a `.decode()` that reads ASCII as itself, of bytes only this callee made and nothing
+    /// since has made anything but ASCII of: `b64encode(data).rstrip(b"=").decode("ascii")`.
+    /// linking says whether the callee is an encoder that only ever gives ASCII
+    pub ascii: Option<Expr>,
 }
 
 /// which parameter an argument is for
@@ -351,6 +356,9 @@ pub struct Module {
     pub classes: Vec<Class>,
     /// ignore comments by line, counted from 0
     pub ignores: BTreeMap<u32, Ignore>,
+    /// every `with`: the lines its header is on, and all it spans. an ignore comment on
+    /// the header is for the whole body
+    pub withs: Vec<(RangeInclusive<u32>, TextRange)>,
     /// a `# ra: strict` style comment for the whole file
     pub level: Option<crate::know::Level>,
     /// classes a framework was told to handle: `@app.exception_handler(X)`

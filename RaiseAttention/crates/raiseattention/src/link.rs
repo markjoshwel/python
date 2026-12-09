@@ -5,13 +5,14 @@
 //! when the object a method is called on can't be told, its name alone may do,
 //! see `Linker::duck`
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use ruff_text_size::TextRange;
 
 use crate::ir::{Bind, Check, Expr, FnKind, Func, Handler, Import, Module, Node, Raised, Slot};
-use crate::know::{Kind, Level, kind_of, kind_of_own, kind_of_read};
+use crate::know::{Guard, Kind, Level, kind_of, kind_of_own, kind_of_read};
 use crate::world::{OLDEST_PYTHON, World};
 
 /// exception classes with their kinds
@@ -71,6 +72,9 @@ pub struct Origin {
     pub what: String,
     /// what would let it be seen into, where `demonic` can't
     pub hint: Option<String>,
+    /// the classes raised here only from some python on, newer than the oldest the
+    /// project runs on: said, so one that isn't raised on the python at hand isn't a puzzle
+    pub since: BTreeMap<String, (u8, u8)>,
 }
 
 /// what an op says of the length of what it's done to
@@ -221,6 +225,23 @@ const PLAIN: &[&str] = &[
 /// buffers in memory, which don't fail the way a file does
 const MEMORY: &[&str] = &["io.BytesIO", "io.StringIO", "_io.BytesIO", "_io.StringIO"];
 
+/// encoders whose output is all ASCII, when they're given nothing that changes their alphabet
+const ASCII: &[&str] = &[
+    "base64.b64encode",
+    "base64.urlsafe_b64encode",
+    "base64.standard_b64encode",
+    "base64.b32encode",
+    "base64.b32hexencode",
+    "base64.b16encode",
+    "base64.b85encode",
+    "base64.a85encode",
+    "base64.z85encode",
+    "base64.encodebytes",
+    "binascii.hexlify",
+    "binascii.b2a_hex",
+    "binascii.b2a_base64",
+];
+
 /// the most first-party methods a bare method name may stand for
 const MAX_DUCKS: usize = 8;
 
@@ -273,6 +294,8 @@ pub struct Linker<'w> {
     pub resolved: (usize, usize),
     /// calls in the project's own code we couldn't place: the function, where, how it reads
     pub unplaced: Vec<(FnRef, TextRange, String)>,
+    /// the classes the call being linked raises only from some python on
+    newer: RefCell<Vec<(String, (u8, u8))>>,
     /// calls in the project's own code that nothing is known to come out of, placed or not
     pub silent: Vec<(FnRef, TextRange, TextRange)>,
     /// origins of the project's calls to a function, not a method of some object, given
@@ -302,6 +325,7 @@ impl<'w> Linker<'w> {
             called: BTreeSet::new(),
             resolved: (0, 0),
             unplaced: Vec::new(),
+            newer: RefCell::new(Vec::new()),
             silent: Vec::new(),
             constants: HashSet::new(),
             demonic: Vec::new(),
@@ -1579,6 +1603,7 @@ impl<'w> Linker<'w> {
             statement,
             what,
             hint: None,
+            since: BTreeMap::new(),
         });
         self.origins.len() as u32 - 1
     }
@@ -1605,6 +1630,7 @@ impl<'w> Linker<'w> {
                         continue;
                     }
 
+                    self.newer.take();
                     let (mut targets, mut raises) = self.call(scope, callee, args, *implicit);
                     let hint = match demonic {
                         true => self.unseen(scope, callee, *implicit),
@@ -1649,7 +1675,12 @@ impl<'w> Linker<'w> {
                         }
                     }
 
-                    if self.own(scope) && targets.is_empty() && raises.is_empty() {
+                    // entering and leaving a manager that's known, and does nothing we can see
+                    // as it's entered or left, isn't a call we can't see into
+                    let entered = *implicit
+                        && matches!(callee, Expr::Attr(base, _)
+                            if !matches!(self.eval(scope, base), Val::Unknown));
+                    if self.own(scope) && targets.is_empty() && raises.is_empty() && !entered {
                         self.silent.push((scope, *at, *statement));
                     }
 
@@ -1663,8 +1694,12 @@ impl<'w> Linker<'w> {
                         };
 
                         let origin = self.origin(scope, *at, *statement, what);
+                        let newer = self.newer.take();
                         if let Some(origin) = self.origins.get_mut(origin as usize) {
                             origin.hint = hint;
+                            origin.since.extend(newer.into_iter().filter(|(class, _)| {
+                                raises.iter().any(|(raised, _)| raised == class)
+                            }));
                         }
 
                         let function = match callee {
@@ -1939,6 +1974,13 @@ impl<'w> Linker<'w> {
         });
         args.python = Some(self.world.config.python.unwrap_or(OLDEST_PYTHON));
         args.newest = self.world.config.newest;
+        // `b64encode(data).decode()` decodes nothing but ASCII
+        if let Some(encoder) = &args.ascii
+            && let Some(name) = self.named(scope, encoder)
+            && ASCII.contains(&name.as_str())
+        {
+            args.checked.push("UnicodeDecodeError".into());
+        }
         let args = &args;
 
         let own = self.own(scope);
@@ -1966,6 +2008,14 @@ impl<'w> Linker<'w> {
                 if let Some(kind) = kind
                     && !raises.iter().any(|(class, _)| *class == raise.class)
                 {
+                    for guard in &raise.guards {
+                        if let Guard::Since(major, minor) = guard
+                            && args.python.is_some_and(|oldest| oldest < (*major, *minor))
+                        {
+                            let newer = (raise.class.clone(), (*major, *minor));
+                            linker.newer.borrow_mut().push(newer);
+                        }
+                    }
                     raises.push((raise.class.clone(), kind));
                 }
             }
@@ -2294,6 +2344,22 @@ impl<'w> Linker<'w> {
     ///
     /// that's its module and qualified name, or its top-level package and qualified name,
     /// since `pathlib.Path` lives in `pathlib._local` and nobody calls it that
+    /// the dotted name of something installed an expression is: `base64.b64encode`, whether
+    /// its source was read or not
+    fn named(&mut self, scope: FnRef, expression: &Expr) -> Option<String> {
+        match self.eval(scope, expression) {
+            Val::Ext(name) => Some(name),
+            Val::Func(function) => {
+                let module = self.module(function.module);
+                let qualname = &module.funcs[function.index as usize].qualname;
+                module
+                    .external
+                    .then(|| format!("{}.{qualname}", module.name))
+            }
+            _ => None,
+        }
+    }
+
     fn known_as(&self, function: FnRef) -> Option<String> {
         let module = self.module(function.module);
         if !module.external {

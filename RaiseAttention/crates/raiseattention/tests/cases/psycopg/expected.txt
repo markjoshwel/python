@@ -1,5 +1,5 @@
 app.py:16:28: uncaught psycopg.ProgrammingError? from Connection.connect()
-    gets out through connect_to() ← Store.run() ← Store.insert()
+    reaches connect_to() ← Store.run() ← Store.insert()
 app.py:30:24: uncaught psycopg.DataError?, psycopg.IntegrityError?, psycopg.InternalError?, psycopg.ProgrammingError? from cursor.execute()
-    gets out through Store.run() ← Store.insert()
-2 places let exceptions out uncaught
+    reaches Store.run() ← Store.insert()
+2 uncaught exceptions
