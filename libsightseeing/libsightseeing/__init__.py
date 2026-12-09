@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pathspec import GitIgnoreSpec
 
-__version__ = "2026.12.9"
+__version__ = "2026.12.10"
 __all__ = ["find_files", "find_project_root"]
 
 DEFAULT_MARKERS: tuple[str, ...] = (".git", "pyproject.toml")

@@ -1,6 +1,6 @@
 [project]
 name = "libsightseeing"
-version = "2026.12.9"
+version = "2026.12.10"
 description = "find a project's root and its files, minding .gitignore"
 readme = "README.md"
 license = "Unlicense OR 0BSD"
