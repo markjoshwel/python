@@ -166,5 +166,5 @@ it the same way on linux and run it on windows
   negative, even when it's only ever 0 and `+= 1`. nor is a check of a value followed into
   a function it's handed to, as `path.relative_to(root)` in a closure over a walk of root
 - only python 3.15's standard library is mined. 3.16 was at alpha 2 when this was written
-- it's on PyPI as a beta, with wheels for macos, linux and windows. it isn't on
+- it's on PyPI, with wheels for macos, linux and windows. it isn't on
   crates.io or in zed's extensions

@@ -6,7 +6,7 @@
 
 point it at a file or a project, and it tells you where you haven't caught your exceptions
 
-version 2026.12.9, beta 3
+version 2026.12.9
 
 - [usage](#usage)
   - [installation](#installation)
@@ -26,20 +26,18 @@ version 2026.12.9, beta 3
 
 ### installation
 
-it's a beta, so ask for it by version, or let pre-releases in
-
 ```text
-uv tool install raiseattention==2026.12.9b3
+uv tool install raiseattention
 ```
 
 ```text
-pip install --pre raiseattention
+pip install raiseattention
 ```
 
 in a project, as a dev dependency:
 
 ```text
-uv add --dev raiseattention==2026.12.9b3
+uv add --dev raiseattention
 ```
 
 there are wheels for macos, linux and windows. anywhere
@@ -69,7 +67,7 @@ raiseattention lsp                    # serve an editor over stdio
 
 ### zed
 
-the extension is in [`editors/zed`](editors/zed). it starts `raiseattention lsp` for python
+the extension is in [`editors/zed`](https://github.com/markjoshwel/python/tree/main/RaiseAttention/editors/zed). it starts `raiseattention lsp` for python
 files, so the command has to be installed first
 
 1. in zed, open the command palette and run `zed: install dev extension`
@@ -148,7 +146,7 @@ the way out of your code. `json.JSONDecodeError` is caught, so it isn't there. `
 isn't either: whether that one can fail depends on what's in the file, so it waits for
 `--level strict`
 
-[docs/MODEL.md](docs/MODEL.md) is the reasoning behind all of it
+[docs/MODEL.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/MODEL.md) is the reasoning behind all of it
 
 ## how much does it tell?
 
@@ -200,7 +198,7 @@ pay.py:9:12: uncaught IndexError? from names[…]
 
 it's for a file or a folder, not a whole project. with a strict type checker it comes
 close to "can't fail", but it isn't a proof: `MemoryError`, `RecursionError`, and a
-`TypeError` from the wrong type are left out. [docs/MODEL.md](docs/MODEL.md#turning-the-silence-around)
+`TypeError` from the wrong type are left out. [docs/MODEL.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/MODEL.md#turning-the-silence-around)
 has what it tells, what rules each one out, and what it leaves out
 
 the level is set for the project, for some paths of it, or for a file:
@@ -326,25 +324,28 @@ level = "strict"
 
 `--level`, `--roots` and `--no-external` on the command line go over it
 
+dev and deploy scripts are usually the first thing to `exclude`. each is a program of its
+own that's meant to stop with a traceback, and every one of them is a root
+
 ## how does it know what raises?
 
 - **your code**: it's read, raise by raise and call by call
 - **the standard library**: from python 3.15's own documentation, every sentence of which
   that says something's raised was mined into
-  [`stdlib-3.15.pyras`](crates/raiseattention/knowledge/stdlib-3.15.pyras) by
-  [standardstubber](src/standardstubber)
+  [`stdlib-3.15.pyras`](https://github.com/markjoshwel/python/blob/main/RaiseAttention/crates/raiseattention/knowledge/stdlib-3.15.pyras) by
+  [standardstubber](https://github.com/markjoshwel/python/tree/main/RaiseAttention/src/standardstubber)
 - **what the documentation gets wrong or doesn't say**: by hand, in
-  [`curated.pyras`](crates/raiseattention/knowledge/curated.pyras)
+  [`curated.pyras`](https://github.com/markjoshwel/python/blob/main/RaiseAttention/crates/raiseattention/knowledge/curated.pyras)
 - **installed packages**: their source is read like yours, from your virtual environment.
   what they raise deep inside counts as a maybe at most, since it's rarely about you.
-  some are known better, by hand, in [`packages/`](crates/raiseattention/knowledge/packages)
+  some are known better, by hand, in [`packages/`](https://github.com/markjoshwel/python/tree/main/RaiseAttention/crates/raiseattention/knowledge/packages)
 - **what a package says of itself**: a `raises.pyras` in its folder, or a
   `<package>-raises/` folder beside it, as `py.typed` and `-stubs` packages are to a type
   checker
 - **anything else**: you say, in your own `.pyras` files by `knowledge = [...]`, or under
   `[tool.raiseattention.raises]`
 
-[docs/PYRAS.md](docs/PYRAS.md) is the format of the `.pyras` files
+[docs/PYRAS.md](https://github.com/markjoshwel/python/blob/main/RaiseAttention/docs/PYRAS.md) is the format of the `.pyras` files
 
 ## what it can't do
 
@@ -375,4 +376,4 @@ my common python stuff
 ## licence
 
 RaiseAttention is free and unencumbered software released into the public domain, or
-under the BSD Zero Clause License where that isn't possible. see [LICENCING](LICENCING)
+under the BSD Zero Clause License where that isn't possible. see [LICENCING](https://github.com/markjoshwel/python/blob/main/RaiseAttention/LICENCING)
