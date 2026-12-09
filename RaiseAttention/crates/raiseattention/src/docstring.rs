@@ -1,6 +1,9 @@
 //! the exceptions a docstring declares
 //!
-//! reads meadow's `raises:` section, and google, numpy and sphinx style ones too
+//! reads meadow's `raises:` section, and google, numpy, sphinx and epytext style ones too
+
+/// what starts a line that declares one exception, in sphinx's style and in epytext's
+const FIELDS: [&str; 4] = [":raises ", ":raise ", "@raises ", "@raise "];
 
 /// the classes a docstring says its function raises, by their last name
 pub fn declared(docstring: &str) -> Vec<String> {
@@ -10,11 +13,8 @@ pub fn declared(docstring: &str) -> Vec<String> {
     for (index, line) in lines.iter().enumerate() {
         let text = line.trim();
 
-        // sphinx: `:raises ValueError: if ...`
-        if let Some(rest) = text
-            .strip_prefix(":raises ")
-            .or_else(|| text.strip_prefix(":raise "))
-        {
+        // sphinx: `:raises ValueError: if ...`, and epytext: `@raise ValueError: if ...`
+        if let Some(rest) = FIELDS.iter().find_map(|field| text.strip_prefix(field)) {
             push(&mut classes, rest.split(':').next().unwrap_or(""));
             continue;
         }
@@ -44,8 +44,7 @@ pub fn declared(docstring: &str) -> Vec<String> {
 pub fn states(docstring: &str) -> bool {
     docstring.lines().any(|line| {
         let text = line.trim().to_lowercase();
-        text.starts_with(":raises ")
-            || text.starts_with(":raise ")
+        FIELDS.iter().any(|field| text.starts_with(field))
             || text
                 .strip_prefix("raises")
                 .is_some_and(|after| after.is_empty() || after.starts_with(':'))
@@ -144,9 +143,11 @@ mod tests {
         let google = "Do it.\n\nRaises:\n    ValueError: if bad.\n        More.\n    OSError: if worse.\n\nReturns:\n    int\n";
         let numpy = "Do it.\n\nRaises\n------\nValueError\n    If bad.\nOSError\n    If worse.\n\nReturns\n-------\nint\n";
         let sphinx = "Do it.\n\n:raises ValueError: if bad\n:raises OSError: if worse\n";
+        let epytext = "Do it.\n\n@raise ValueError: if bad\n@raises OSError: if worse\n";
 
-        for docstring in [google, numpy, sphinx] {
+        for docstring in [google, numpy, sphinx, epytext] {
             assert_eq!(declared(docstring), ["OSError", "ValueError"]);
+            assert!(states(docstring));
         }
     }
 

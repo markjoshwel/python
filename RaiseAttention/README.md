@@ -214,7 +214,7 @@ or `# ra: demonic`, which is the way to keep it to the files that need it
 ## telling it you know
 
 say it in the docstring of the function it gets out of, the last one in
-`gets out through`, in meadow's format, google's, numpy's or sphinx's
+`gets out through`, in meadow's format, google's, numpy's, sphinx's or epytext's
 
 ```python
 def main() -> None:
