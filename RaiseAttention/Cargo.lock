@@ -585,7 +585,7 @@ dependencies = [
 
 [[package]]
 name = "raiseattention"
-version = "2026.12.9-beta.2"
+version = "2026.12.9-beta.3"
 dependencies = [
  "clap",
  "globset",
