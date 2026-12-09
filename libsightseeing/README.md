@@ -40,7 +40,7 @@ there are just the two functions:
 - `find_files(root=".", include=None, exclude=None, respect_gitignore=True)` \
   sorted, resolved paths of the files under `root`
 
-## patterns
+## include and exclude patterns
 
 include and exclude patterns are gitignore-style, relative to `root`:
 
@@ -54,7 +54,7 @@ leave out `include` to find every file
 with no `exclude`, `.git` and `.venv` are left out. passing your own replaces
 those, so add them back if you still want them gone
 
-## .gitignore
+## respecting .gitignore
 
 with `respect_gitignore=True`, files are left out the way git would:
 
