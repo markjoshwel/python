@@ -1,8 +1,8 @@
 """text checked to be a number before it's read as one
 
 isdecimal() is the check that rules a ValueError out: isdigit() is true of "²" and
-isnumeric() of "½", which neither int() nor float() reads. int() refuses more digits than
-python's limit, which can be set as low as 640, so for it the length is checked too
+isnumeric() of "½", which neither int() nor float() reads. int() refusing more digits
+than python's limit is left out, as running out of memory is
 """
 
 import os
@@ -15,14 +15,14 @@ def seconds(text: str) -> float:
 
 
 def hours(text: str) -> int:
-    if (not text.isdecimal()) or (len(text) > 6) or (int(text) < 1):
+    if (not text.isdecimal()) or (int(text) < 1):
         raise ValueError("a whole number of hours, please")
     print("hours", text)
     return int(text) * 3600
 
 
 def too_large(declared: str, limit: int) -> bool:
-    return declared.isdecimal() and len(declared) <= 18 and (int(declared) > limit)
+    return declared.isdecimal() and (int(declared) > limit)
 
 
 def ratio(text: str) -> float | None:
@@ -32,31 +32,19 @@ def ratio(text: str) -> float | None:
 def counts(texts: list[str]) -> list[int]:
     found = []
     for text in texts:
-        if not text.isdecimal() or len(text) >= 10:
+        if not text.isdecimal():
             continue
         found.append(int(text))
     return found
 
 
 def first(text: str) -> int:
-    if len(text) == 3 and text.isdecimal():
+    if text.isdecimal():
         return int(text)
     return 0
 
 
 # and these are still told
-
-
-def unbounded(text: str) -> int:
-    if not text.isdecimal():
-        raise ValueError("a number, please")
-    return int(text)
-
-
-def too_long(text: str) -> int:
-    if text.isdecimal() and len(text) <= 5000:
-        return int(text)
-    return 0
 
 
 def superscript(text: str) -> int:

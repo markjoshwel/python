@@ -1833,14 +1833,12 @@ enum Fact {
     AtLeast(String, u64),
     /// a container with exactly so many in it: `len(xs) == 2`
     Exactly(String, u64),
-    /// a container with at most so many in it: `len(text) <= 9`
-    AtMost(String, u64),
     /// the first is an index of the second, from 0 to one short of its length
     InRange(String, String),
     /// a key of the second, from going over it: `for key in table`
     Key(String, String),
-    /// text that's all decimal digits, which `float()` reads, and `int()` too if there are
-    /// few enough of them. `isdigit()` isn't enough: `²` is a digit, and not one either reads
+    /// text that's all decimal digits, which `float()` and `int()` read. `isdigit()` isn't
+    /// enough: `²` is a digit, and not one either reads
     Decimal(String),
 }
 
@@ -2115,15 +2113,7 @@ fn compared(left: &ast::Expr, op: ast::CmpOp, right: &ast::Expr, facts: &mut Vec
                 facts.push(Fact::AtLeast(container.clone(), least as u64));
             }
             if op == Eq && bound >= 0.0 && bound.fract() == 0.0 {
-                facts.push(Fact::Exactly(container.clone(), bound as u64));
-            }
-            let most = match op {
-                Eq | LtE => bound,
-                Lt => bound - 1.0,
-                _ => -1.0,
-            };
-            if most >= 0.0 && most.fract() == 0.0 {
-                facts.push(Fact::AtMost(container, most as u64));
+                facts.push(Fact::Exactly(container, bound as u64));
             }
         }
         None if nonzero => facts.extend(text(value).map(Fact::NonZero)),
@@ -2788,30 +2778,17 @@ fn nonzero(divisor: &ast::Expr, facts: &[Fact]) -> bool {
 }
 
 /// whether `float(text)` or `int(text)` can't fail to parse what it's given, as a check of
-/// `text.isdecimal()` says. `int()` refuses more digits than python's limit, which can be
-/// set as low as 640, so for it the text has to be checked to be no longer than that too
+/// `text.isdecimal()` says. `int()` also refuses more digits than python's limit, 4300
+/// unless it's set otherwise: that's a limit on what's spent, left out as MemoryError is
 fn parses(call: &ast::ExprCall, facts: &[Fact]) -> bool {
-    /// the lowest `sys.set_int_max_str_digits()` takes
-    const DIGITS: u64 = 640;
-
     let (ast::Expr::Name(name), [value]) = (call.func.as_ref(), &call.arguments.args[..]) else {
         return false;
     };
     let Some(value) = text(value).filter(|_| call.arguments.keywords.is_empty()) else {
         return false;
     };
-    let short = || {
-        facts.iter().any(|fact| {
-            matches!(fact, Fact::AtMost(text, most) | Fact::Exactly(text, most) if *text == value && *most <= DIGITS)
-        })
-    };
 
-    facts.contains(&Fact::Decimal(value.clone()))
-        && match name.id.as_str() {
-            "float" => true,
-            "int" => short(),
-            _ => false,
-        }
+    matches!(name.id.as_str(), "float" | "int") && facts.contains(&Fact::Decimal(value))
 }
 
 /// what the checks around a method call rule out, for `demonic`: `xs.pop()` inside
@@ -2984,15 +2961,14 @@ impl Touches {
             }
             Fact::AtLeast(container, _)
             | Fact::Exactly(container, _)
-            | Fact::AtMost(container, _)
             | Fact::InRange(_, container) => {
                 let index = match fact {
                     Fact::InRange(index, _) => Some(index.as_str()),
                     _ => None,
                 };
-                // growing it keeps it at least as long, but not exactly or at most as long
-                let grown = matches!(fact, Fact::Exactly(..) | Fact::AtMost(..))
-                    && self.called.iter().any(|b| b == container);
+                // growing it keeps it at least as long, but not exactly as long
+                let grown =
+                    matches!(fact, Fact::Exactly(..)) && self.called.iter().any(|b| b == container);
 
                 !bound(container)
                     && !index.is_some_and(bound)

@@ -66,10 +66,10 @@ and so can a check right around it, of the same names
   `if not a.is_relative_to(b): return`, can't raise `ValueError`
 - `os.environ[key]` inside `if key in os.environ:` can't raise `KeyError`
 - `min(xs) if xs else 0` and `len(xs) > 0 and max(xs)` aren't of nothing
-- `float(text)` once `text.isdecimal()` is checked can't raise `ValueError`, and nor can
-  `int(text)` once `len(text)` is checked to be 640 or less too, since python won't read
-  more digits than its limit, which can be set that low. `isdigit()` isn't enough, since
-  `"²"` is a digit, and nor is `isnumeric()`, since `"½"` is numeric
+- `float(text)` and `int(text)` once `text.isdecimal()` is checked can't raise
+  `ValueError`. `isdigit()` isn't enough, since `"²"` is a digit, and nor is `isnumeric()`,
+  since `"½"` is numeric. `int()` refusing more digits than python's limit, 4300 unless
+  it's set otherwise, is left out, as running out of memory is
 
 an `if`, an `and`, an `or`, a ternary, or an early `return`, `raise`, `continue` or
 `break` all count: `if (not text.isdecimal()) or (float(text) < 1): raise ...`
@@ -208,7 +208,7 @@ around: what it can't show won't raise, it tells
 | `a, b = pair`, `for a, b in pairs` | `ValueError` | a tuple of that length, written out or annotated, `partition()`, `divmod()`, `enumerate()`, `zip()`, `items()`, `len(xs) == 2` |
 | `xs.pop()`, `xs.remove(x)`, `xs.index(x)`, `d.pop(k)`, `d.popitem()`, `s.remove(x)` | `IndexError`, `ValueError`, `KeyError` | `if xs`, `while xs`, `x in xs`, a default |
 | `next(it)` | `StopIteration` | a default |
-| `int(text)`, `float(text)` | `ValueError` | a literal, a number, `text.isdecimal()`, and for `int()`, `len(text) <= 640` too |
+| `int(text)`, `float(text)` | `ValueError` | a literal, a number, `text.isdecimal()` |
 | `text.encode()`, `data.decode()` | `UnicodeEncodeError`, `UnicodeDecodeError` | an `errors=`, and for `decode()`, what an encoder of ASCII made |
 | `assert` | `AssertionError` | nothing: it's there to fail |
 | `str(x)`, `repr(x)`, `f"{x}"`, `print(x)`, `len(x)`, `a + b`, `for x in xs`, `xs[i]` on a class of the project's | what its own `__str__`, `__len__`, `__add__`, `__iter__` or `__getitem__` raises | what rules out a call |
