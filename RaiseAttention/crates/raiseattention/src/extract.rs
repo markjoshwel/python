@@ -3284,18 +3284,28 @@ fn annotation(expression: &ast::Expr) -> Expr {
                 ),
                 _ => Expr::Builtin("tuple".into(), Box::new(Expr::Unknown)),
             },
-            // a mapping's members aren't followed, but what it is, is
-            // what it was before is kept for the other levels: `Dict[K, V]` is the class
-            Some("dict" | "Dict" | "defaultdict" | "OrderedDict") => {
-                // and `demonic` keeps what its keys and values are, where it can
-                let before = match (generic(&subscript.value), subscript.slice.as_ref()) {
-                    (true, _) => lower(&subscript.value),
-                    (false, ast::Expr::Tuple(pair)) if pair.elts.len() == 2 => {
-                        Expr::Members(pair.elts.iter().map(annotation).collect())
-                    }
-                    (false, _) => Expr::Unknown,
+            // what its keys and values are, for going over it. what it is, for its own methods,
+            // is the class written, `Dict[K, V]` or `Mapping[K, V]`, or a builtin dict
+            Some(
+                outer @ ("dict" | "Dict" | "defaultdict" | "DefaultDict" | "OrderedDict"
+                | "Mapping" | "MutableMapping"),
+            ) => {
+                let class = match generic(&subscript.value) {
+                    true => lower(&subscript.value),
+                    false => Expr::Unknown,
                 };
-                Expr::Builtin("dict".into(), Box::new(before))
+                let mapping = match subscript.slice.as_ref() {
+                    ast::Expr::Tuple(pair) if pair.elts.len() == 2 => Expr::Mapping(
+                        Box::new(annotation(&pair.elts[0])),
+                        Box::new(annotation(&pair.elts[1])),
+                        Box::new(class),
+                    ),
+                    _ => class,
+                };
+                match outer {
+                    "Mapping" | "MutableMapping" => mapping,
+                    _ => Expr::Builtin("dict".into(), Box::new(mapping)),
+                }
             }
             Some("Annotated") => match subscript.slice.as_ref() {
                 ast::Expr::Tuple(tuple) => tuple.elts.first().map_or(Expr::Unknown, annotation),

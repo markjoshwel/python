@@ -42,10 +42,11 @@ enum Val {
     /// a container of these, as an annotation says, and its class, if it's a builtin one
     /// and the place is `demonic`
     Many(Box<Val>, Option<String>),
-    /// a tuple of so many members. `demonic` only
+    /// a tuple of so many members: one a dict's `items()` gives, or anything at `demonic`
     Members(Vec<Val>),
-    /// a dict of these keys to these values. `demonic` only
-    Mapping(Box<Val>, Box<Val>),
+    /// a mapping of these keys to these values, and the class whose methods it has. a
+    /// builtin dict's are gone by only at `demonic`, as a list's are
+    Mapping(Box<Val>, Box<Val>, Option<String>),
     /// `super()` in a method of this class
     Super(ClassRef),
     Unknown,
@@ -538,7 +539,7 @@ impl<'w> Linker<'w> {
     fn each(&mut self, scope: FnRef, values: &Expr) -> Val {
         match self.eval(scope, values) {
             Val::Many(each, _) => *each,
-            Val::Mapping(key, _) => *key,
+            Val::Mapping(key, ..) => *key,
             // a tuple's members, if they're all of one class
             Val::Members(members) if self.demonic(scope) => agreed(members),
             // text goes over as text, and bytes as numbers
@@ -587,8 +588,9 @@ impl<'w> Linker<'w> {
                 index: *index,
             }),
             Bind::Opaque => Val::Unknown,
-            Bind::Unpacked(member) if self.demonic(scope) => self.eval(scope, member),
-            Bind::Unpacked(_) => Val::Unknown,
+            // only `demonic` makes anything of a member, but for a loop's: a dict's pairs, and
+            // what `zip()` gives
+            Bind::Unpacked(member) => self.eval(scope, member),
         }
     }
 
@@ -624,10 +626,8 @@ impl<'w> Linker<'w> {
             // what only `demonic` goes by. anywhere else they're what they were before
             Expr::Builtin(class, inner) => match (self.eval(scope, inner), self.demonic(scope)) {
                 (Val::Many(each, _), true) => Val::Many(each, Some(class.clone())),
-                (Val::Members(mut pair), true) if class == "dict" && pair.len() == 2 => {
-                    let value = pair.pop().unwrap_or(Val::Unknown);
-                    let key = pair.pop().unwrap_or(Val::Unknown);
-                    Val::Mapping(Box::new(key), Box::new(value))
+                (Val::Mapping(key, value, _), true) => {
+                    Val::Mapping(key, value, Some(class.clone()))
                 }
                 (members @ Val::Members(_), true) => members,
                 (_, true) => Val::ExtInstance(class.clone()),
@@ -703,9 +703,27 @@ impl<'w> Linker<'w> {
                 }
                 // a list's members are all one class
                 Val::Many(each, _) => *each,
-                Val::Mapping(_, value) => *value,
+                Val::Mapping(_, value, _) => *value,
                 _ => Val::Unknown,
             },
+            // `for name, path in found.items()`: each pair a dict's items give, at every level
+            Expr::Nth(values, Some(index)) if matches!(values.as_ref(), Expr::Each(_)) => {
+                match self.eval(scope, values) {
+                    Val::Members(mut members) if (0..members.len() as i64).contains(index) => {
+                        members.swap_remove(*index as usize)
+                    }
+                    _ => Val::Unknown,
+                }
+            }
+            Expr::Mapping(key, value, class) => {
+                let key = instance(self.eval(scope, key));
+                let value = instance(self.eval(scope, value));
+                let class = match instance(self.eval(scope, class)) {
+                    Val::ExtInstance(class) => Some(class),
+                    _ => None,
+                };
+                Val::Mapping(Box::new(key), Box::new(value), class)
+            }
             Expr::Members(_)
             | Expr::Nth(..)
             | Expr::Tuple(_)
@@ -718,23 +736,21 @@ impl<'w> Linker<'w> {
         value
     }
 
-    /// what a method of a builtin container gives of what's in it, at `demonic`:
-    /// `xs.pop()` is one of xs, `d.get(key)` one of d's values, `d.items()` its pairs
+    /// what a method of a builtin container gives of what's in it: `d.get(key)` is one of
+    /// d's values, `d.items()` its pairs, and at `demonic`, `xs.pop()` is one of xs
     fn member_of(&mut self, scope: FnRef, callee: &Expr) -> Option<Val> {
         let Expr::Attr(base, method) = callee else {
             return None;
         };
-        if !self.demonic(scope) {
-            return None;
-        }
+        let demonic = self.demonic(scope);
 
         match (self.eval(scope, base), method.as_str()) {
-            (Val::Many(each, Some(_)), "pop") => Some(*each),
-            (many @ Val::Many(_, Some(_)), "copy") => Some(many),
-            (Val::Mapping(_, value), "get" | "pop" | "setdefault") => Some(*value),
-            (Val::Mapping(key, _), "keys") => Some(Val::Many(key, None)),
-            (Val::Mapping(_, value), "values") => Some(Val::Many(value, None)),
-            (Val::Mapping(key, value), "items") => {
+            (Val::Many(each, Some(_)), "pop") if demonic => Some(*each),
+            (many @ Val::Many(_, Some(_)), "copy") if demonic => Some(many),
+            (Val::Mapping(_, value, _), "get" | "pop" | "setdefault") => Some(*value),
+            (Val::Mapping(key, ..), "keys") => Some(Val::Many(key, None)),
+            (Val::Mapping(_, value, _), "values") => Some(Val::Many(value, None)),
+            (Val::Mapping(key, value, _), "items") => {
                 Some(Val::Many(Box::new(Val::Members(vec![*key, *value])), None))
             }
             (mapping @ Val::Mapping(..), "copy") => Some(mapping),
@@ -779,9 +795,10 @@ impl<'w> Linker<'w> {
     fn attr(&mut self, base: Val, name: &str, demonic: bool) -> Val {
         // a builtin container's methods are its class's
         let base = match base {
-            Val::Many(_, Some(class)) => Val::ExtInstance(class),
+            Val::Many(_, Some(class)) | Val::Mapping(_, _, Some(class)) => Val::ExtInstance(class),
+            // a builtin dict, as installed code's annotation says one is
+            Val::Mapping(..) if demonic => Val::ExtInstance("dict".into()),
             Val::Members(_) => Val::ExtInstance("tuple".into()),
-            Val::Mapping(..) => Val::ExtInstance("dict".into()),
             base => base,
         };
 
@@ -1885,7 +1902,7 @@ impl<'w> Linker<'w> {
                 Some(name.clone())
             }
             Val::Members(_) => Some("tuple".into()),
-            Val::Mapping(..) => Some("dict".into()),
+            Val::Mapping(_, _, class) => Some(class.clone().unwrap_or_else(|| "dict".into())),
             _ => None,
         };
 
@@ -2096,6 +2113,9 @@ fn mentions(expression: &Expr, name: &str) -> bool {
         | Expr::Sliced(inner)
         | Expr::Annotated(inner) => mentions(inner, name),
         Expr::Demonic(demonic, before) => mentions(demonic, name) || mentions(before, name),
+        Expr::Mapping(key, value, class) => {
+            mentions(key, name) || mentions(value, name) || mentions(class, name)
+        }
         Expr::Tuple(members) | Expr::Members(members) | Expr::Any(members) => {
             members.iter().any(|member| mentions(member, name))
         }
@@ -2147,7 +2167,11 @@ fn written(class: &str) -> Val {
         ("tuple", [each, "..."]) => Val::Many(Box::new(written(each)), Some(outer.into())),
         ("tuple", members) => Val::Members(members.iter().map(|member| written(member)).collect()),
         (_, [each]) => Val::Many(Box::new(written(each)), Some(outer.into())),
-        ("dict", [key, value]) => Val::Mapping(Box::new(written(key)), Box::new(written(value))),
+        ("dict", [key, value]) => Val::Mapping(
+            Box::new(written(key)),
+            Box::new(written(value)),
+            Some(outer.into()),
+        ),
         (outer, _) => Val::ExtInstance(outer.into()),
     }
 }
