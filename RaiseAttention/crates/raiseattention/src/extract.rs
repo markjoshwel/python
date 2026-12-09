@@ -3106,6 +3106,14 @@ fn generic(class: &ast::Expr) -> bool {
 /// an expression as name resolution sees it
 fn lower(expression: &ast::Expr) -> Expr {
     match expression {
+        // `SignedIn = Annotated[Visitor, Depends(...)]` names Visitor, as it would in an
+        // annotation
+        ast::Expr::Subscript(subscript)
+            if matches!(&*subscript.value, ast::Expr::Name(name) if name.id.as_str() == "Annotated")
+                || matches!(&*subscript.value, ast::Expr::Attribute(attribute) if attribute.attr.as_str() == "Annotated") =>
+        {
+            annotation(expression)
+        }
         ast::Expr::Subscript(subscript) if generic(&subscript.value) => lower(&subscript.value),
         ast::Expr::Subscript(subscript) if subscript.slice.is_slice_expr() => {
             Expr::Sliced(Box::new(lower(&subscript.value)))
