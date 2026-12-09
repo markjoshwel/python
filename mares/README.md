@@ -226,5 +226,5 @@ pip install mares
 
 uv add mares
 
-uvx mares insert path/to/file.py  # replaces a line that's just `# mares`
+uvx mares insert path/to/file.py   # in place of a line that's just "# mares"
 ```
