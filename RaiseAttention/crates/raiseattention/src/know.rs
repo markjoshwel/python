@@ -154,6 +154,8 @@ pub enum Guard {
     Unless(String),
     /// not with this many positional arguments or more: `next(it, default)`
     UnlessCount(u8),
+    /// only with this many positional arguments or more: `uuid1(node)`
+    IfCount(u8),
     /// not when the first argument is a literal, or an ALL_CAPS constant
     UnlessLiteral,
     /// not when the first argument is a number
@@ -189,6 +191,7 @@ impl Raise {
             Guard::IfOutside => args.outside,
             Guard::Unless(name) => keyword(name) != Some(Truth::True),
             Guard::UnlessCount(count) => args.positional < *count && keyword("default").is_none(),
+            Guard::IfCount(count) => args.positional >= *count,
             Guard::UnlessLiteral => !args.literal,
             Guard::UnlessNumeric => !args.numeric && args.positional > 0,
             Guard::UnlessMemory => !args.memory,
@@ -604,7 +607,10 @@ pub fn parse_raises(text: &str) -> Result<Vec<Raise>, String> {
 
             guards.push(match (word, value) {
                 ("if", "outside") => Guard::IfOutside,
-                ("if", name) => Guard::If(name.into()),
+                ("if", value) => match value.parse() {
+                    Ok(count) => Guard::IfCount(count),
+                    Err(_) => Guard::If(value.into()),
+                },
                 ("unless", "literal") => Guard::UnlessLiteral,
                 ("unless", "numeric") => Guard::UnlessNumeric,
                 ("unless", "memory") => Guard::UnlessMemory,
@@ -729,7 +735,9 @@ mod tests {
 
     #[test]
     fn guards_read_the_arguments() {
-        let raises = parse_raises("CalledProcessError if check, StopIteration unless 2").unwrap();
+        let raises =
+            parse_raises("CalledProcessError if check, StopIteration unless 2, ValueError if 1")
+                .unwrap();
         let checked = Args {
             keywords: vec![("check".into(), Truth::True)],
             ..Args::default()
@@ -751,6 +759,8 @@ mod tests {
             ..Args::default()
         }));
         assert!(!raises[1].applies(&defaulted));
+        assert!(raises[2].applies(&defaulted));
+        assert!(!raises[2].applies(&Args::default()));
     }
 
     #[test]

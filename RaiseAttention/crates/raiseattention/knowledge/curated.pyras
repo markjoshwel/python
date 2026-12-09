@@ -4,7 +4,7 @@
 # name. other packages have a file each in packages/. docs/PYRAS.md explains the
 # format. in short:
 #
-#   name: Class, Class if keyword|outside, Class unless keyword|count|literal|numeric|memory,
+#   name: Class, Class if keyword|count|outside, Class unless keyword|count|literal|numeric|memory,
 #         Class before 3.13 (only on pythons older than that, if the project supports one)
 #   Class!  the world's fault, always told      Class?  maybe, told when strict
 #   Class~  a bug, told when pedantic           -       raises nothing worth telling
@@ -155,6 +155,12 @@ datetime.datetime.{now,utcnow,today,fromtimestamp,isoformat,strftime,timestamp,a
 datetime.datetime.{now,utcnow,today,strptime,fromisoformat,fromtimestamp} -> datetime.datetime
 
 uuid.UUID: ValueError! unless literal
+# they make the UUID from what they generate, which is always in range, but a node given to
+# uuid1 isn't masked, and anything past 48 bits raises. uuid6 and uuid8 mask what they're
+# given. uuid3 and uuid5 encode a str name as utf-8, which only demonic tells. read from
+# python 3.11 to 3.15's uuid
+uuid.uuid1: ValueError? if node, ValueError? if 1
+uuid.{uuid3,uuid4,uuid5,uuid6,uuid7,uuid8}: -
 ipaddress.{ip_address,ip_network,ip_interface}: ValueError! unless literal
 decimal.Decimal: decimal.InvalidOperation unless literal unless numeric
 fractions.Fraction: ValueError? unless literal unless numeric

@@ -85,6 +85,7 @@ a list of classes, each with an optional mark and any number of guards
 subprocess.run: OSError, subprocess.CalledProcessError if check, subprocess.TimeoutExpired if timeout
 int: ValueError! if outside, ValueError? unless literal unless numeric
 next: StopIteration? unless 2
+uuid.uuid1: ValueError? if node, ValueError? if 1
 ```
 
 | mark | kind | told at |
@@ -97,6 +98,7 @@ next: StopIteration? unless 2
 | guard | the exception is possible |
 | --- | --- |
 | `if keyword` | only when that keyword argument is given and isn't false |
+| `if 1` | only when there are at least that many positional arguments |
 | `if outside` | only when the first argument comes straight from outside: `input()`, `sys.argv`, `os.environ` |
 | `unless keyword` | unless that keyword argument is given as true |
 | `unless 2` | unless there are at least that many positional arguments, or a `default=` |
@@ -107,7 +109,7 @@ next: StopIteration? unless 2
 | `since 3.14` | only from that python on, unless the project says it stops short of it. a finding says `(python 3.14+)` after the class when the project runs on older pythons too |
 
 every guard of an item has to hold. the same class can be listed twice with different
-marks and guards, as `int` does
+marks and guards, as `int` and `uuid1` do
 
 the oldest python a project runs on is the first of these that says:
 
