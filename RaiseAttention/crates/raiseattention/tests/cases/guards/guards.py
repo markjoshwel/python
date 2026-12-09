@@ -91,7 +91,7 @@ def removed(xs: list[str], x: str) -> None:
 
 
 def parsed(text: str) -> int:
-    if text.isdecimal():
+    if text.isdecimal() and len(text) <= 18:
         return int(text)
     try:
         return int(text, 16)

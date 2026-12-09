@@ -66,7 +66,7 @@ def report(text: str, choice: str) -> str:
     named = {setting.key: setting.value for setting in settings}
     level = lookup(named, "level")
     keys = [setting.key for setting in settings]
-    picked = pick(keys, int(choice)) if choice.isdecimal() else None
+    picked = pick(keys, int(choice)) if choice.isdecimal() and len(choice) < 10 else None
     share = ratio(level, worst(settings))
     mean = average([setting.value for setting in settings])
     return f"{picked}: {share:.0%} of the worst, {mean:.1f} on average, {first(keys)} {take(keys)}"
