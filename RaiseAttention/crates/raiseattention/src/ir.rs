@@ -5,6 +5,7 @@
 //! module's skeleton only changes when its own source does
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
 use ruff_text_size::TextRange;
@@ -351,6 +352,9 @@ pub struct Module {
     pub classes: Vec<Class>,
     /// ignore comments by line, counted from 0
     pub ignores: BTreeMap<u32, Ignore>,
+    /// every `with`: the lines its header is on, and all it spans. an ignore comment on
+    /// the header is for the whole body
+    pub withs: Vec<(RangeInclusive<u32>, TextRange)>,
     /// a `# ra: strict` style comment for the whole file
     pub level: Option<crate::know::Level>,
     /// classes a framework was told to handle: `@app.exception_handler(X)`

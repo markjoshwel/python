@@ -244,6 +244,15 @@ or say it on the line it starts on, or the `def` line of the function it gets ou
 settings = json.loads(path.read_text())  # ra: ignore[OSError, UnicodeDecodeError]
 ```
 
+one on a `with` line is for everything in the body of that `with`, so one decision is
+said once
+
+```python
+with self._connection() as store:  # ra: ignore[sqlite3.Error] an outage is the caller's
+    store.execute(first)
+    store.execute(second)
+```
+
 `# raiseattention: ignore[...]` works too, and anything after the brackets is yours, for
 saying why. an ignore without brackets is told off instead of obeyed
 

@@ -1,0 +1,11 @@
+withs.py:30:27: uncaught UnicodeDecodeError from log.read()
+    gets out through many_lines()
+withs.py:35:23: uncaught OSError from open()
+    gets out through only_what_it_names()
+withs.py:35:41: uncaught OSError, UnicodeDecodeError from open().read()
+    gets out through only_what_it_names()
+withs.py:41:11: uncaught sqlite3.Error from store.execute()
+    gets out through not_after_it()
+withs.py:45:34: ignore[KeyError] stops nothing: no such exception gets out from here
+4 places let exceptions out uncaught
+1 silencer needs fixing

@@ -59,7 +59,14 @@ pub fn named(world: &World, function: FnRef) -> String {
 
 /// what a finding says, without where
 pub fn message(finding: &Finding) -> String {
-    let classes: Vec<String> = finding.classes.iter().map(marked).collect();
+    let classes: Vec<String> = finding
+        .classes
+        .iter()
+        .map(|escaped| match finding.origin.since.get(&escaped.class) {
+            Some((major, minor)) => format!("{} (python {major}.{minor}+)", marked(escaped)),
+            None => marked(escaped),
+        })
+        .collect();
     let classes = classes.join(", ");
 
     match finding.origin.what.as_str() {

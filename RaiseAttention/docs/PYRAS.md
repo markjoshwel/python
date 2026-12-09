@@ -104,7 +104,7 @@ next: StopIteration? unless 2
 | `unless numeric` | unless the first argument is plainly a number |
 | `unless memory` | unless the first argument is a buffer in memory: `io.BytesIO`, `io.StringIO` |
 | `before 3.13` | only on pythons older than that, if the project still supports one |
-| `since 3.14` | only from that python on, unless the project says it stops short of it |
+| `since 3.14` | only from that python on, unless the project says it stops short of it. a finding says `(python 3.14+)` after the class when the project runs on older pythons too |
 
 every guard of an item has to hold. the same class can be listed twice with different
 marks and guards, as `int` does

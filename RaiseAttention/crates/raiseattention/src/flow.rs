@@ -184,10 +184,7 @@ pub fn analyse(world: &mut World) -> Analysis {
                     }
                 }
             }
-            for (line, ignore) in source
-                .ignores
-                .range(lines(source, place.at, place.statement))
-            {
+            for (line, ignore) in silencers(source, place) {
                 for name in &ignore.classes {
                     if related(&linker, class, name) {
                         ignores_used.insert((place.function.module, *line, name));
@@ -442,10 +439,25 @@ pub fn lines(module: &Module, at: TextRange, statement: TextRange) -> RangeInclu
 
 /// whether an ignore comment on the origin's lines names the class
 fn ignored(linker: &Linker, module: &Module, origin: &Origin, class: &str) -> bool {
+    silencers(module, origin).any(|(_, ignore)| listed(linker, class, &ignore.classes))
+}
+
+/// the ignore comments that are for a place: the ones on its own lines, and the ones on
+/// the header of a `with` it's in the body of, which are for all of that body
+fn silencers<'m>(
+    module: &'m Module,
+    origin: &Origin,
+) -> impl Iterator<Item = (&'m u32, &'m crate::ir::Ignore)> {
+    let around = module
+        .withs
+        .iter()
+        .filter(|(_, whole)| whole.contains_range(origin.at))
+        .flat_map(|(header, _)| module.ignores.range(header.clone()));
+
     module
         .ignores
         .range(lines(module, origin.at, origin.statement))
-        .any(|(_, ignore)| listed(linker, class, &ignore.classes))
+        .chain(around)
 }
 
 struct Flow<'l, 'w> {

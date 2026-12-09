@@ -22,14 +22,14 @@ conditions.py:30:16: uncaught OSError, subprocess.CalledProcessError from subpro
     gets out through main() ← conditions.py itself
 conditions.py:31:16: uncaught OSError, subprocess.TimeoutExpired from subprocess.run()
     gets out through main() ← conditions.py itself
-conditions.py:38:20: uncaught EOFError, NotImplementedError, OSError, UnicodeDecodeError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.read()
+conditions.py:38:20: uncaught EOFError, NotImplementedError, OSError, UnicodeDecodeError, compression.ZstdError (python 3.14+), lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.read()
     gets out through member()
 conditions.py:42:18: uncaught NotImplementedError, OSError, UnicodeDecodeError, zipfile.BadZipFile from archive.open()
     gets out through opened()
-conditions.py:43:21: uncaught EOFError, OSError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from file.read()
+conditions.py:43:21: uncaught EOFError, OSError, compression.ZstdError (python 3.14+), lzma.LZMAError, zipfile.BadZipFile, zlib.error from file.read()
     gets out through opened()
-conditions.py:48:13: uncaught EOFError, NotImplementedError, OSError, ValueError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.extract()
+conditions.py:48:13: uncaught EOFError, NotImplementedError, OSError, ValueError, compression.ZstdError (python 3.14+), lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.extract()
     gets out through unpacked()
-conditions.py:49:13: uncaught EOFError, NotImplementedError, OSError, ValueError, compression.ZstdError, lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.extractall()
+conditions.py:49:13: uncaught EOFError, NotImplementedError, OSError, ValueError, compression.ZstdError (python 3.14+), lzma.LZMAError, zipfile.BadZipFile, zlib.error from archive.extractall()
     gets out through unpacked()
 17 places let exceptions out uncaught

@@ -123,7 +123,8 @@ on the way up, an exception stops at
 - a `try` or a `suppress` round the `yield` of a `@contextmanager` function, for what the
   body of a `with` that enters it raises
 - a `raises` section in the root's docstring, which makes it part of the contract
-- `# ra: ignore[X]` where it starts, or on the root's `def` line
+- `# ra: ignore[X]` where it starts, on the line of a `with` it's in the body of, or on
+  the root's `def` line
 - the allow list: what frameworks catch for you, and what the configuration adds
 
 a `Protocol` is the one place a type says what's raised. a call through something typed

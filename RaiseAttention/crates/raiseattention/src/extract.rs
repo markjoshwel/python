@@ -36,6 +36,7 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         )],
         classes: Vec::new(),
         handled: Vec::new(),
+        withs: Vec::new(),
         current: 0,
         class: None,
         caught: Vec::new(),
@@ -105,9 +106,19 @@ pub fn extract(name: &str, path: &Path, source: String, external: bool, depth: u
         funcs: walker.funcs,
         classes: walker.classes,
         ignores: BTreeMap::new(),
+        withs: Vec::new(),
         level: None,
         handled: walker.handled,
     };
+    module.withs = walker
+        .withs
+        .iter()
+        .map(|(header, whole)| {
+            let first = module.line(header.start().to_u32());
+            let last = module.line(header.end().to_u32().saturating_sub(1));
+            (first..=last.max(first), *whole)
+        })
+        .collect();
 
     for token in parsed
         .tokens()
@@ -199,6 +210,8 @@ struct Walker<'a> {
     funcs: Vec<Func>,
     classes: Vec<Class>,
     handled: Vec<Expr>,
+    /// every `with`: its header, and all of it
+    withs: Vec<(TextRange, TextRange)>,
     /// the function whose body is being walked
     current: u32,
     /// the class whose body is being walked, if we're directly in one
@@ -1225,6 +1238,12 @@ impl Walker<'_> {
     }
 
     fn with(&mut self, stmt: &ast::StmtWith, out: &mut Vec<Node>) {
+        // the header runs to the end of what it enters
+        if let Some(last) = stmt.items.last() {
+            let header = TextRange::new(stmt.range().start(), last.range().end());
+            self.withs.push((header, stmt.range()));
+        }
+
         let mut suppressed = None;
         let mut managers = Vec::new();
 
