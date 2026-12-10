@@ -906,8 +906,13 @@ impl<'w> Linker<'w> {
         let know = &self.world.know;
 
         // what we know of installed code beats what its source seems to say. knowing of
-        // something inside a name speaks for the name too, unless it's a module of its own
-        if found.external && (know.speaks_for(&dotted) || (here && know.speaks_of(&dotted))) {
+        // something inside a name speaks for the name too, unless it's a module of its own.
+        // an exception class we know keeps its name wherever the source got it from:
+        // `compression.zstd.ZstdError` comes from `_zstd`, and is `compression.ZstdError`
+        let known = know.speaks_for(&dotted)
+            || (here && (know.speaks_of(&dotted) || know.bases(&know.class(&dotted)).is_some()));
+
+        if found.external && known {
             self.ext(dotted)
         } else if here {
             self.lookup(FnRef { module, index: 0 }, name)
