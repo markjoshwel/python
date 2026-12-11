@@ -1,6 +1,6 @@
 [package]
 name = "raiseattention-zed"
-version = "2026.12.10"
+version = "2026.12.11"
 edition = "2021"
 license = "Unlicense OR 0BSD"
 publish = false

@@ -1,7 +1,7 @@
 id = "raiseattention"
 name = "RaiseAttention"
 description = "shows uncaught python exceptions as you type, using raiseattention"
-version = "2026.12.10"
+version = "2026.12.11"
 schema_version = 1
 authors = ["Mark Joshwel <mark@joshwel.co>"]
 repository = "https://github.com/markjoshwel/python"
