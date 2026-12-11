@@ -39,7 +39,10 @@ def fetch_user_name(url: str) -> Result[str]:
             return Result("", error=KeyError(f"Missing or invalid field: {field}"))
         return Result(value)
 
-    return fetch_json(url).bind(lambda payload: require_str_field(payload, "name"))
+    return fetch_json(url).bind(
+        lambda payload: require_str_field(payload, "name"),
+        default="",
+    )
 
 
 result = fetch_user_name(f"https://jsonplaceholder.typicode.com/users/{randint(1, 10)}")

@@ -89,7 +89,7 @@ wheels = [
 
 [[package]]
 name = "mares"
-version = "2026.12.10"
+version = "2026.12.11"
 source = { editable = "." }
 
 [package.dev-dependencies]

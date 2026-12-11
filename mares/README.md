@@ -27,11 +27,11 @@ class Result(Generic[T]):
             method for boolean comparison for exception safety
         `def get(self) -> T: ...`
             method that returns the result value or raises an error
-        `def map(self, func: Callable[[T], U]) -> Result[U]: ...`
+        `def map(self, func: Callable[[T], U], *, default: U) -> Result[U]: ...`
             method that maps the value when not erroneous
-        `def bind(self, func: Callable[[T], Result[U]]) -> Result[U]: ...`
+        `def bind(self, func: Callable[[T], Result[U]], *, default: U) -> Result[U]: ...`
             method that binds to another Result-returning function
-        `def cry(self, string: bool = False) -> str: ...`
+        `def cry(self, *, string: bool = False) -> str | None: ...`
             method that raises or returns an error if the Result is erroneous
         `def wrap(default: R) -> Callable[[Callable[P, R]], Callable[P, Result[R]]]: ...`
             decorator that makes a function return a Result instead of raising
@@ -56,7 +56,7 @@ class Result(Generic[T]):
         if not result:
             # .cry() raises the exception
             # (or returns it as a string error message using string=True)
-            print(f"error: {result.cry()}")
+            print(f"error: {result.cry(string=True)}")
             exit()
         else:
             # .get() raises exception or returns value,
@@ -72,12 +72,12 @@ class Result(Generic[T]):
 
         chained = (
             wrapped_read("some_file.txt")
-            .bind(parse_int)
-            .map(lambda value: value * 2)
+            .bind(parse_int, default=0)
+            .map(lambda value: value * 2, default=0)
         )
 
         if not chained:
-            print(f"error: {chained.cry()}")
+            print(f"error: {chained.cry(string=True)}")
         else:
             print(chained.get())
         ```
@@ -95,7 +95,16 @@ class Result(Generic[T]):
         """
         return self.error is None
 
-    def cry(self, string: bool = False) -> str:  # noqa: FBT001, FBT002
+    @overload
+    def cry(self, *, string: Literal[False] = False) -> None: ...
+
+    @overload
+    def cry(self, *, string: Literal[True]) -> str: ...
+
+    @overload
+    def cry(self, *, string: bool) -> str | None: ...
+
+    def cry(self, *, string: bool = False) -> str | None:
         """
         method that raises or returns an error if the Result is erroneous
 
@@ -104,9 +113,13 @@ class Result(Generic[T]):
                 if `self.error` is an Exception, returns it as a string
                 error message
 
-        returns: `str`
+        raises: `BaseException`
+            if `self.error` is not None and `string` is False
+
+        returns: `str | None`
             returns `self.error` as a string if `string` is True,
-            or returns an empty string if `self.error` is None
+            an empty string if `string` is True and `self.error` is None,
+            or None if `string` is False
         """
 
         if isinstance(self.error, BaseException):
@@ -117,7 +130,7 @@ class Result(Generic[T]):
 
             raise self.error
 
-        return ""
+        return "" if string else None
 
     def get(self) -> T:
         """
@@ -133,34 +146,39 @@ class Result(Generic[T]):
             raise self.error
         return self.value
 
-    def map(self, func: Callable[[T], U]) -> "Result[U]":
+    def map(self, func: Callable[[T], U], *, default: U) -> "Result[U]":
         """
         method that maps the value when not erroneous
 
         arguments:
             `func: Callable[[T], U]`
                 function to transform the value
+            `default: U`
+                fallback value if this Result is erroneous
 
         returns: `Result[U]`
-            returns a new Result with the transformed value, or the same error
+            returns a new Result with the transformed value,
+            or `default` with the same error
         """
         if self.error is not None:
-            return Result(cast(U, self.value), error=self.error)
+            return Result(default, error=self.error)
         return Result(func(self.value))
 
-    def bind(self, func: Callable[[T], "Result[U]"]) -> "Result[U]":
+    def bind(self, func: Callable[[T], "Result[U]"], *, default: U) -> "Result[U]":
         """
         method that binds to another Result-returning function
 
         arguments:
             `func: Callable[[T], Result[U]]`
                 function to transform the value into a Result
+            `default: U`
+                fallback value if this Result is erroneous
 
         returns: `Result[U]`
-            returns the bound Result, or the same error
+            returns the bound Result, or `default` with the same error
         """
         if self.error is not None:
-            return Result(cast(U, self.value), error=self.error)
+            return Result(default, error=self.error)
         return func(self.value)
 
     @staticmethod
@@ -199,24 +217,44 @@ class Result(Generic[T]):
 ## an example
 
 ```python
-def fetch_json(url: str) -> Result[dict[str, Any]]:
-    try:
-        with urllib.request.urlopen(url, timeout=10) as response:
-            data = response.read().decode("utf-8")
-        return Result(json.loads(data))
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        return Result({}, error=exc)
+import json
 
-def require_field(data: dict[str, Any], field: str) -> Result[dict[str, Any]]:
-    if field not in data:
-        return Result({}, error=KeyError(f"Missing field: {field}"))
-    return Result(data)
+from mares import Result
 
-return (
-    fetch_json(f"https://jsonplaceholder.typicode.com/users/{randint(1, 10)}")
-    .bind(lambda payload: require_field(payload, "name"))
-    .map(lambda payload: str(payload["name"]))
+
+@Result.wrap(default=dict[str, object]())
+def read_json(path: str) -> dict[str, object]:
+    with open(path, encoding="utf-8") as file:
+        settings: dict[str, object] = json.load(file)
+    return settings
+
+
+@Result.wrap(default=None)
+def write_text(path: str, text: str) -> None:
+    with open(path, "w", encoding="utf-8") as file:
+        _ = file.write(text)
+
+
+def get_port(settings: dict[str, object]) -> Result[int]:
+    port = settings.get("port")
+    if isinstance(port, int) and 0 < port < 65536:
+        return Result(port)
+    return Result(8080, error=ValueError(f"bad port: {port!r}"))
+
+
+address = (
+    read_json("settings.json")
+    .bind(get_port, default=8080)
+    .map(lambda port: f"127.0.0.1:{port}", default="127.0.0.1:8080")
 )
+
+if not address:
+    # the settings file is optional: warn and use the fallback
+    print(f"warning: {address.cry(string=True)}")
+
+# recording the address is not: if it fails, let it raise
+write_text("last-address.txt", address.value).cry()
+print(f"serving on {address.value}")
 ```
 
 **bonus!** this is available as a library, and as a quick insertion tool.

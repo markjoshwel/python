@@ -8,9 +8,17 @@ from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
 from sys import argv, stderr, stdin, stdout
-from typing import Callable, Generic, NoReturn, ParamSpec, TypeVar, cast
+from typing import (
+    Callable,
+    Generic,
+    Literal,
+    NoReturn,
+    ParamSpec,
+    TypeVar,
+    overload,
+)
 
-__VERSION__ = "2026.12.10"
+__VERSION__ = "2026.12.11"
 
 
 T = TypeVar("T")
@@ -35,11 +43,11 @@ class Result(Generic[T]):
             method for boolean comparison for exception safety
         `def get(self) -> T: ...`
             method that returns the result value or raises an error
-        `def map(self, func: Callable[[T], U]) -> Result[U]: ...`
+        `def map(self, func: Callable[[T], U], *, default: U) -> Result[U]: ...`
             method that maps the value when not erroneous
-        `def bind(self, func: Callable[[T], Result[U]]) -> Result[U]: ...`
+        `def bind(self, func: Callable[[T], Result[U]], *, default: U) -> Result[U]: ...`
             method that binds to another Result-returning function
-        `def cry(self, string: bool = False) -> str: ...`
+        `def cry(self, *, string: bool = False) -> str | None: ...`
             method that raises or returns an error if the Result is erroneous
         `def wrap(default: R) -> Callable[[Callable[P, R]], Callable[P, Result[R]]]: ...`
             decorator that makes a function return a Result instead of raising
@@ -64,7 +72,7 @@ class Result(Generic[T]):
         if not result:
             # .cry() raises the exception
             # (or returns it as a string error message using string=True)
-            print(f"error: {result.cry()}")
+            print(f"error: {result.cry(string=True)}")
             exit()
         else:
             # .get() raises exception or returns value,
@@ -80,12 +88,12 @@ class Result(Generic[T]):
 
         chained = (
             wrapped_read("some_file.txt")
-            .bind(parse_int)
-            .map(lambda value: value * 2)
+            .bind(parse_int, default=0)
+            .map(lambda value: value * 2, default=0)
         )
 
         if not chained:
-            print(f"error: {chained.cry()}")
+            print(f"error: {chained.cry(string=True)}")
         else:
             print(chained.get())
         ```
@@ -103,7 +111,16 @@ class Result(Generic[T]):
         """
         return self.error is None
 
-    def cry(self, string: bool = False) -> str:  # noqa: FBT001, FBT002
+    @overload
+    def cry(self, *, string: Literal[False] = False) -> None: ...
+
+    @overload
+    def cry(self, *, string: Literal[True]) -> str: ...
+
+    @overload
+    def cry(self, *, string: bool) -> str | None: ...
+
+    def cry(self, *, string: bool = False) -> str | None:
         """
         method that raises or returns an error if the Result is erroneous
 
@@ -112,9 +129,13 @@ class Result(Generic[T]):
                 if `self.error` is an Exception, returns it as a string
                 error message
 
-        returns: `str`
+        raises: `BaseException`
+            if `self.error` is not None and `string` is False
+
+        returns: `str | None`
             returns `self.error` as a string if `string` is True,
-            or returns an empty string if `self.error` is None
+            an empty string if `string` is True and `self.error` is None,
+            or None if `string` is False
         """
 
         if isinstance(self.error, BaseException):
@@ -125,7 +146,7 @@ class Result(Generic[T]):
 
             raise self.error
 
-        return ""
+        return "" if string else None
 
     def get(self) -> T:
         """
@@ -141,34 +162,39 @@ class Result(Generic[T]):
             raise self.error
         return self.value
 
-    def map(self, func: Callable[[T], U]) -> "Result[U]":
+    def map(self, func: Callable[[T], U], *, default: U) -> "Result[U]":
         """
         method that maps the value when not erroneous
 
         arguments:
             `func: Callable[[T], U]`
                 function to transform the value
+            `default: U`
+                fallback value if this Result is erroneous
 
         returns: `Result[U]`
-            returns a new Result with the transformed value, or the same error
+            returns a new Result with the transformed value,
+            or `default` with the same error
         """
         if self.error is not None:
-            return Result(cast(U, self.value), error=self.error)
+            return Result(default, error=self.error)
         return Result(func(self.value))
 
-    def bind(self, func: Callable[[T], "Result[U]"]) -> "Result[U]":
+    def bind(self, func: Callable[[T], "Result[U]"], *, default: U) -> "Result[U]":
         """
         method that binds to another Result-returning function
 
         arguments:
             `func: Callable[[T], Result[U]]`
                 function to transform the value into a Result
+            `default: U`
+                fallback value if this Result is erroneous
 
         returns: `Result[U]`
-            returns the bound Result, or the same error
+            returns the bound Result, or `default` with the same error
         """
         if self.error is not None:
-            return Result(cast(U, self.value), error=self.error)
+            return Result(default, error=self.error)
         return func(self.value)
 
     @staticmethod
@@ -226,7 +252,7 @@ def _add_imports(lines: list[str]) -> list[str]:
     required = [
         "from dataclasses import dataclass",
         "from functools import wraps",
-        "from typing import Callable, Generic, ParamSpec, TypeVar, cast",
+        "from typing import Callable, Generic, Literal, ParamSpec, TypeVar, overload",
     ]
     missing = [line for line in required if line not in lines]
     if not missing:
