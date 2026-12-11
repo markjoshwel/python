@@ -65,7 +65,7 @@
           # the checker is rust. the python that's left is the miner
           raiseattention = pkgs.rustPlatform.buildRustPackage {
             pname = "raiseattention";
-            version = "2026.12.10";
+            version = "2026.12.11";
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ];

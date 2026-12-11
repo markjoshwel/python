@@ -1,0 +1,3 @@
+app.py:26:24: uncaught compression.ZstdError from archive.read()
+    reaches uncaught()
+1 uncaught exception
